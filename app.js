@@ -30,32 +30,66 @@ function askName(title, value, ok, done, extra) {
 }
 
 /* ---------- Übersicht ---------- */
-let here = '';
-const kids = p => Store.all().filter(d => (Store.get(d.parent) ? d.parent : '') === p)
-  .sort((a, b) => (a.kind === 'book') - (b.kind === 'book') || (a.kind === 'folder' ? a.name.localeCompare(b.name, 'de', { numeric: true }) : b.updated - a.updated));
+let here = '', bin = false, picked = null; // picked: Set der ausgewählten ids, solange der Auswahlknopf an ist
+const under = p => Store.all().filter(d => (Store.get(d.parent) ? d.parent : '') === p);
+// Ein Ordner ist so neu wie das Neueste darin
+const fresh = d => d.kind === 'folder' ? Math.max(d.updated, ...under(d.id).map(fresh)) : d.updated;
+const kids = p => under(p).map(d => [d, fresh(d)]).sort(([a, x], [b, y]) => !!b.pin - !!a.pin || y - x).map(([d]) => d);
+const folders = p => under(p).filter(d => d.kind === 'folder').sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+// Papierkorb: was in einem gelöschten Ordner liegt, gehört zu diesem Ordner
+function binned() { const t = Store.trash(), ids = new Set(t.map(d => d.id)); return t.filter(d => !ids.has(d.parent)).sort((a, b) => b.updated - a.updated); }
+function withContent(d) { const t = Store.trash(), out = [d]; for (const x of out) for (const y of t) if (y.parent === x.id && !out.includes(y)) out.push(y); return out; }
 function path(id) { const p = [], seen = new Set(); let d = Store.get(id); while (d && !seen.has(d.id)) { seen.add(d.id); p.unshift(d); d = Store.get(d.parent); } return p; }
 const inside = (id, f) => path(id).some(d => d.id === f);
 const when = t => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString('de', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('de', { day: 'numeric', month: 'short', year: d.getFullYear() === n.getFullYear() ? undefined : 'numeric' }); };
 
 function drawFinder() {
-  const c = $('crumbs'); c.replaceChildren();
-  [{ id: '', name: 'Mindmap' }, ...path(here)].forEach((d, i) => {
+  const c = $('crumbs'); c.replaceChildren(); finder.classList.toggle('bin', bin);
+  [{ id: '', name: 'Mindmap' }, ...(bin ? [{ bin, name: 'Papierkorb' }] : path(here))].forEach((d, i) => {
     if (i) c.append(mk('span', '', '›'));
-    const b = mk('button', '', d.name); b.dataset.into = d.id; b.onclick = () => go(d.id ? 'f-' + d.id : ''); c.append(b);
+    const b = mk('button', '', d.name); if (!d.bin) b.dataset.into = d.id; b.onclick = () => go(d.bin ? 'trash' : d.id ? 'f-' + d.id : ''); c.append(b);
   });
-  const q = $('q').value.trim().toLocaleLowerCase('de');
-  const items = q ? Store.all().filter(d => d.name.toLocaleLowerCase('de').includes(q) || d.pages?.some(p => p.name?.toLocaleLowerCase('de').includes(q)) || [...(d.els || []), ...(d.main?.els || [])].some(e => (e.text || e.char || '').toLocaleLowerCase('de').includes(q))).sort((a, b) => b.updated - a.updated) : kids(here);
+  const q = bin ? '' : $('q').value.trim().toLocaleLowerCase('de');
+  const items = bin ? binned() : q ? Store.all().filter(d => d.name.toLocaleLowerCase('de').includes(q) || d.pages?.some(p => p.name?.toLocaleLowerCase('de').includes(q)) || [...(d.els || []), ...(d.main?.els || [])].some(e => (e.text || e.char || '').toLocaleLowerCase('de').includes(q))).sort((a, b) => b.updated - a.updated) : kids(here);
+  if (picked) picked = new Set(items.map(d => d.id).filter(id => picked.has(id)));
   list.replaceChildren(...items.map(d => {
-    const w = mk('div', 'item ' + d.kind), o = mk('button', 'open'), pic = mk('span', 'pic'), n = d.kind === 'folder' ? kids(d.id).length : 0;
-    if (d.kind === 'folder') { w.dataset.into = d.id; pic.append(folderPic()); } else pic.append(thumb(d));
-    o.append(pic, mk('span', 'nm', d.name), mk('span', 'sub', d.kind === 'folder' ? (n === 1 ? '1 Objekt' : n + ' Objekte') : (d.pages.length === 1 ? '1 Seite' : d.pages.length + ' Seiten') + (d.updated > 1 ? ' · ' + when(d.updated) : '')));
-    o.onclick = () => { if (!justDragged) go((d.kind === 'folder' ? 'f-' : 'b-') + d.id); };
-    o.addEventListener('pointerdown', e => dragItem(e, d, w));
-    o.oncontextmenu = e => { e.preventDefault(); itemMenu(d); };
-    const m = mk('button', 'icon more'); m.setAttribute('aria-label', 'Aktionen für ' + d.name); m.append(icon('more')); m.onclick = () => itemMenu(d);
+    const w = mk('div', 'item ' + d.kind), o = mk('button', 'open'), pic = mk('span', 'pic'); w.dataset.item = d.id; const nm = mk('span', 'nm', d.name), n = d.kind === 'folder' ? (bin ? withContent(d).length - 1 : under(d.id).length) : 0;
+    if (d.kind === 'folder') { if (!bin) w.dataset.into = d.id; pic.append(folderPic()); } else pic.append(thumb(d));
+    if (d.pin && !bin) { const p = icon('pin'); p.setAttribute('aria-label', 'Angepinnt'); p.setAttribute('role', 'img'); nm.prepend(p); }
+    o.append(pic, nm, mk('span', 'sub', d.kind === 'folder' ? (n === 1 ? '1 Objekt' : n + ' Objekte') : (d.pages.length === 1 ? '1 Seite' : d.pages.length + ' Seiten') + (d.updated > 1 && !bin ? ' · ' + when(d.updated) : '')));
+    if (picked) { o.setAttribute('aria-pressed', picked.has(d.id)); o.append(icon('check')); o.onclick = () => { if (justDragged) return; picked.delete(d.id) || picked.add(d.id); o.setAttribute('aria-pressed', picked.has(d.id)); drawPicked(items); }; if (!bin) o.addEventListener('pointerdown', e => dragItem(e, d, w)); o.oncontextmenu = e => e.preventDefault(); w.append(o); return w; }
+    o.onclick = () => { if (justDragged) return; if (bin) binMenu(d); else go((d.kind === 'folder' ? 'f-' : 'b-') + d.id); };
+    if (!bin) o.addEventListener('pointerdown', e => dragItem(e, d, w));
+    o.oncontextmenu = e => { e.preventDefault(); if (bin) binMenu(d); else if (!byTouch) itemMenu(d); };
+    const m = mk('button', 'icon more'); m.setAttribute('aria-label', 'Aktionen für ' + d.name); m.append(icon('more')); m.onclick = () => bin ? binMenu(d) : itemMenu(d);
     w.append(o, m); return w;
   }));
-  if (!items.length) list.append(mk('p', 'none', q ? 'Nichts gefunden.' : here ? 'Dieser Ordner ist leer.' : 'Noch keine Notizbücher. Leg oben dein erstes an.'));
+  if (!items.length) list.append(mk('p', 'none', bin ? 'Der Papierkorb ist leer.' : q ? 'Nichts gefunden.' : here ? 'Dieser Ordner ist leer.' : 'Noch keine Notizbücher. Leg oben dein erstes an.'));
+  if (!bin && !here && !q && !picked) { const n = binned().length, b = btn('', () => go('trash'), 'toBin'); b.append(icon('del'), 'Papierkorb' + (n ? ` (${n})` : '')); list.append(b); }
+  drawPicked(items);
+}
+/* Auswählen: mehrere Notizbücher und Ordner auf einmal */
+function setPicking(on) { picked = on ? new Set() : null; drawFinder(); }
+function drawPicked(items) {
+  $('pick').setAttribute('aria-pressed', !!picked); const t = $('picked'); t.hidden = !picked; if (!picked) return;
+  const ds = items.filter(d => picked.has(d.id)), all = items.length && ds.length === items.length;
+  const b = (ic, text, fn, off = !ds.length) => { const x = btn('', fn, ''); x.append(icon(ic), mk('b', '', text)); x.disabled = off; return x; };
+  t.replaceChildren(mk('span', '', ds.length + ' ausgewählt'), b('check', all ? 'Keine' : 'Alle', () => { picked = new Set(all ? [] : items.map(d => d.id)); drawFinder(); }, !items.length),
+    ...(bin ? [b('undo', 'Zurückholen', () => restore(ds)), b('del', 'Löschen', () => purge(ds))] : [b('folder', 'In Ordner', () => moveMenu(ds)), b('del', 'Papierkorb', () => removeItems(ds))]));
+}
+$('pick').onclick = () => setPicking(!picked);
+addEventListener('keydown', e => { if (e.key === 'Escape' && picked && !dlg.open) setPicking(false); });
+const label = ds => ds.length > 1 ? ds.length + ' Objekte' : `„${ds[0].name.length > 24 ? ds[0].name.slice(0, 23) + '…' : ds[0].name}“`;
+function binMenu(d) {
+  const m = mk('div', 'menu'); m.append(btn('Zurückholen', () => { closeDlg(); restore([d]); }, ''), btn('Endgültig löschen', () => purge([d]), 'danger')); openDlg(d.name, m);
+}
+function restore(ds) {
+  for (const x of ds.flatMap(withContent)) { const c = { ...x }; delete c.deleted; Store.save(c); }
+  picked = null; drawFinder(); toast(label(ds) + ' zurückgeholt');
+}
+function purge(ds) {
+  openDlg('Endgültig löschen?', mk('p', '', `${label(ds)} ${ds.length > 1 ? 'werden' : 'wird'} für immer gelöscht, auf allen verbundenen Geräten.${ds.some(d => d.kind === 'folder') ? ' Das gilt auch für alles in den Ordnern.' : ''}`),
+    row(btn('Abbrechen', closeDlg), btn('Endgültig löschen', () => { closeDlg(); ds.flatMap(withContent).forEach(x => Store.purge(x)); picked = null; drawFinder(); }, 'btn danger')));
 }
 function folderPic() {
   const s = sv('svg', { viewBox: '14 0 132 128' });
@@ -104,42 +138,62 @@ function paint(s, els, links) {
 }
 function itemMenu(d) {
   const m = mk('div', 'menu');
-  m.append(btn('Umbenennen', () => rename(d), ''), btn('Verschieben', () => moveMenu(d), ''));
-  if (d.kind === 'book') m.append(btn('Duplizieren', () => { closeDlg(); Store.save({ ...structuredClone(d), id: Store.id(), name: (d.name + ' Kopie').slice(0, 120) }); drawFinder(); }, ''));
-  m.append(btn('Löschen', () => { closeDlg(); removeItem(d); }, 'danger'));
+  m.append(btn(d.pin ? 'Nicht mehr anpinnen' : 'Anpinnen', () => { closeDlg(); const c = Store.get(d.id); if (c) Store.save({ ...c, pin: !d.pin }); drawFinder(); }, ''), btn('Umbenennen', () => rename(d), ''), btn('In Ordner verschieben', () => moveMenu([d]), ''));
+  if (d.kind === 'book') m.append(btn('Duplizieren', () => { closeDlg(); Store.save({ ...structuredClone(d), id: Store.id(), pin: false, name: (d.name + ' Kopie').slice(0, 120) }); drawFinder(); }, ''));
+  m.append(btn('In den Papierkorb', () => { closeDlg(); removeItems([d]); }, 'danger'));
   openDlg(d.name, m);
 }
 const rename = d => askName('Umbenennen', d.name, 'Sichern', v => { const c = Store.get(d.id); if (!c) return; c.name = v; Store.save(c); if (cur?.id === d.id) $('title').textContent = v; else drawFinder(); });
-function moveTo(d, p) { const c = Store.get(d.id); if (!c || c.parent === p || (p && inside(p, d.id))) return; const from = c.parent; c.parent = p; Store.save(c); drawFinder(); toast('Verschoben nach ' + (Store.get(p)?.name || 'Mindmap'), 'Rückgängig', () => { c.parent = from; Store.save(c); drawFinder(); }); }
-function moveMenu(d) {
-  const m = mk('div', 'menu'), add = (p, name, n) => { const b = btn(name, () => { closeDlg(); moveTo(d, p); }, ''); b.style.paddingLeft = 12 + n * 18 + 'px'; b.disabled = p === d.parent; m.append(b); };
+function moveTo(ds, p) {
+  const was = ds.map(d => Store.get(d.id)).filter(c => c && c.parent !== p && !(p && inside(p, c.id))).map(c => [c.id, c.parent]); if (!was.length) return;
+  const put = (id, to) => { const c = Store.get(id); if (c) Store.save({ ...c, parent: to }); };
+  was.forEach(([id]) => put(id, p)); picked = null; drawFinder(); toast('Verschoben nach ' + (Store.get(p)?.name || 'Mindmap'), 'Rückgängig', () => { was.forEach(([id, from]) => put(id, from)); drawFinder(); });
+}
+function moveMenu(ds) {
+  const m = mk('div', 'menu'), own = new Set(ds.map(d => d.id)), add = (p, name, n) => { const b = btn(name, () => { closeDlg(); moveTo(ds, p); }, ''); b.style.paddingLeft = 12 + n * 18 + 'px'; b.disabled = ds.every(d => (Store.get(d.parent) ? d.parent : '') === p); m.append(b); };
   add('', 'Mindmap', 0);
-  (function walk(p, n) { for (const f of kids(p)) if (f.kind === 'folder' && f.id !== d.id) { add(f.id, f.name, n); walk(f.id, n + 1); } })('', 1);
-  openDlg(`„${d.name}“ verschieben`, m);
+  (function walk(p, n) { for (const f of folders(p)) if (!own.has(f.id)) { add(f.id, f.name, n); walk(f.id, n + 1); } })('', 1);
+  m.append(btn('Neuer Ordner …', () => askName('Neuer Ordner', '', 'Anlegen', name => { const id = Store.id(); Store.save({ id, kind: 'folder', name, parent: here }); moveTo(ds, id); }), ''));
+  openDlg(label(ds) + ' verschieben', m);
 }
-function removeItem(d) {
-  const gone = Store.all().filter(x => inside(x.id, d.id));
-  gone.forEach(x => Store.save({ ...x, deleted: true })); drawFinder();
-  toast(`„${d.name.length > 24 ? d.name.slice(0, 23) + '…' : d.name}“ gelöscht`, 'Rückgängig', () => { gone.forEach(x => Store.save({ ...x })); drawFinder(); });
+function removeItems(ds) {
+  const gone = Store.all().filter(x => ds.some(d => inside(x.id, d.id)));
+  gone.forEach(x => Store.save({ ...x, deleted: true })); picked = null; drawFinder();
+  toast(label(ds) + ' im Papierkorb', 'Rückgängig', () => { gone.forEach(x => Store.save({ ...x })); drawFinder(); });
 }
-// Mit der Maus auf einen Ordner oder den Pfad ziehen; auf dem iPhone geht das übers Menü
-let justDragged = false;
+// Auf einen Ordner oder den Pfad ziehen: mit der Maus sofort, mit dem Finger nach kurzem Halten.
+// Halten und loslassen ohne zu ziehen öffnet das Menü. Beim Auswählen gehen alle Ausgewählten mit, wie beim Lasso.
+let justDragged = false, lifted = false, byTouch = false;
 function dragItem(e, d, node) {
-  if (e.pointerType !== 'mouse' || e.button) return;
-  const sx = e.clientX, sy = e.clientY; let g = null, over = null;
+  byTouch = e.pointerType !== 'mouse'; if (e.button || !e.isPrimary || lifted) return;
+  const id = e.pointerId, sx = e.clientX, sy = e.clientY, touch = byTouch; let x = sx, y = sy, g = null, over = null, hold = 0, roll = 0, ds = [d];
+  const fits = t => { const p = t.dataset.into; return ds.some(d => (Store.get(d.parent) ? d.parent : '') !== p) && !ds.some(d => p && inside(p, d.id)); };
+  const aim = () => { const t = document.elementFromPoint(x, y)?.closest('[data-into]'); over?.classList.remove('drop'); over = t && fits(t) ? t : null; over?.classList.add('drop'); g.lastChild.textContent = over ? '→ ' + (Store.get(over.dataset.into)?.name || 'Mindmap') : ''; };
+  const drag = () => {
+    if (picked) ds = [...new Set([...picked, d.id])].map(Store.get).filter(Boolean);
+    g = mk('div', 'item'); g.id = 'ghost'; g.append(mk('span', '', ds.length > 1 ? ds.length + ' Objekte' : d.name), mk('b')); document.body.append(g);
+    for (const n of list.children) n.classList.toggle('dragging', ds.some(d => d.id === n.dataset.item));
+    document.querySelectorAll('#finder [data-into]').forEach(t => t.classList.toggle('can', fits(t)));
+    roll = setInterval(() => { const r = list.getBoundingClientRect(), v = y > r.bottom - 60 ? 8 : y < r.top + 40 && y > r.top - 10 ? -8 : 0; if (v) { list.scrollTop += v; aim(); } }, 16);
+  };
   const mv = ev => {
-    if (!g) { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return; g = mk('div', 'item', d.name); g.id = 'ghost'; document.body.append(g); node.classList.add('dragging'); }
-    g.style.left = ev.clientX + 'px'; g.style.top = ev.clientY + 'px';
-    const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-into]');
-    over?.classList.remove('drop'); over = t && t.dataset.into !== d.id && t.dataset.into !== d.parent && !(t.dataset.into && inside(t.dataset.into, d.id)) ? t : null; over?.classList.add('drop');
+    if (ev.pointerId !== id) return; x = ev.clientX; y = ev.clientY; const far = Math.hypot(x - sx, y - sy);
+    if (touch && !lifted) { if (far > 10) end(); return; }
+    if (!g) { if (far < (touch ? 10 : 6)) return; lifted = true; drag(); }
+    g.style.left = x + 'px'; g.style.top = y - (touch ? 44 : 0) + 'px'; aim();
   };
-  const up = () => {
-    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    if (!g) return; g.remove(); node.classList.remove('dragging'); justDragged = true; setTimeout(() => justDragged = false);
-    if (over) { over.classList.remove('drop'); moveTo(d, over.dataset.into); }
+  const end = () => {
+    clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', stop);
+    g?.remove(); node.classList.remove('held'); document.querySelectorAll('.dragging').forEach(n => n.classList.remove('dragging')); over?.classList.remove('drop'); document.querySelectorAll('.can').forEach(t => t.classList.remove('can'));
+    if (lifted) { justDragged = true; setTimeout(() => justDragged = lifted = false, touch ? 60 : 0); }
   };
-  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  const stop = ev => { if (ev.pointerId === id) end(); };
+  const up = ev => { if (ev.pointerId !== id) return; const was = lifted, to = over; end(); if (to) moveTo(ds, to.dataset.into); else if (was && !g && !picked) itemMenu(d); };
+  if (touch) hold = setTimeout(() => { lifted = true; node.classList.add('held'); }, 420);
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', stop);
 }
+// Solange ein Notizbuch am Finger hängt, weder scrollen noch danach antippen
+for (const t of ['touchmove', 'touchend']) list.addEventListener(t, e => { if (lifted && e.cancelable) e.preventDefault(); }, { passive: false });
 $('newFolder').onclick = () => askName('Neuer Ordner', '', 'Anlegen', name => { Store.save({ id: Store.id(), kind: 'folder', name, parent: here }); drawFinder(); });
 function formatPick(land, fn) { // zwei Tasten: hoch oder quer
   const g = mk('div', 'seg'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Format');
@@ -768,7 +822,7 @@ addEventListener('keydown', e => {
 function go(h) { if (location.hash.slice(1) === h) route(); else location.hash = h; }
 function route() {
   const m = /^#([bf])-([a-z0-9]+)$/.exec(location.hash), d = m && Store.get(m[2]);
-  closeDlg(); closeBoard();
+  closeDlg(); closeBoard(); bin = location.hash === '#trash'; picked = null;
   if (d?.kind === 'book') { here = Store.get(d.parent) ? d.parent : ''; return openBoard(d); }
   here = d?.kind === 'folder' ? d.id : ''; $('q').value = ''; drawFinder();
 }
@@ -778,7 +832,7 @@ addEventListener('pagehide', flush); document.addEventListener('visibilitychange
 let redrawT;
 Store.onChange(d => {
   if (!d) return toast('Speichern nicht möglich. Bitte Sicherung kopieren.');
-  if (!cur) { clearTimeout(redrawT); redrawT = setTimeout(() => !cur && drawFinder(), 50); return; }
+  if (!cur) { clearTimeout(redrawT); redrawT = setTimeout(function again() { if (cur) return; if (lifted) redrawT = setTimeout(again, 300); else drawFinder(); }, 50); return; }
   if (d.id !== cur.id) return;
   if (d.deleted) { editing = null; return go(''); }
   stale = true; settle();
