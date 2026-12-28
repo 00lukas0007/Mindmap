@@ -271,7 +271,7 @@ function resize(id, d) {
 /* Reiter: Hauptseite und alle Seiten */
 function drawTabs() {
   const t = $('tablist'), over = !$('over').hidden, tab = (id, name) => {
-    const b = mk('button', '', name), on = id === page && !over; if (id === MAIN) b.prepend(icon('main')); if (on) b.setAttribute('aria-current', 'page');
+    const b = mk('button', '', id === MAIN ? null : name), on = id === page && !over; if (id === MAIN) { b.append(icon('main')); b.title = name; b.setAttribute('aria-label', name); } if (on) b.setAttribute('aria-current', 'page');
     b.onclick = () => { finishEdit(); if (!$('over').hidden) { showOver(false); showPage(id); } else if (id !== page) flip(id); }; t.append(b);
     if (on) requestAnimationFrame(() => { if (id === MAIN) return; const r = b.getBoundingClientRect(), a = t.firstChild.getBoundingClientRect().right, z = t.getBoundingClientRect().right; if (r.left < a) t.scrollLeft += r.left - a - 2; else if (r.right > z) t.scrollLeft += r.right - z; });
   };
@@ -366,8 +366,7 @@ function limits() { // erlaubter Bereich für die gezeigte Seite
 function bound(only) { const l = limits(); if (only !== 'y') view.x = clamp(view.x, ...l.x); view.y = clamp(view.y, ...l.y); }
 function showMain(whole) {
   setLasso(false);
-  if (page !== MAIN && !cur.els.some(e => e.p === MAIN) && cur.els.length) showTray(true); // noch leer: gleich zeigen, was man hineinziehen kann
-  page = MAIN; board.classList.add('onmain'); if (!mainAt) try { mainAt = JSON.parse(localStorage.getItem('mindmap:main:' + cur.id)); } catch {}
+  page = MAIN; board.classList.add('onmain'); showTray(true); if (!mainAt) try { mainAt = JSON.parse(localStorage.getItem('mindmap:main:' + cur.id)); } catch {}
   const W = stage.clientWidth, H = stage.clientHeight; let c = mainAt;
   if (whole || !(c?.k > 0)) { const r = around(cur.els.filter(e => e.p === MAIN).map(box)); c = { x: r.x + r.w / 2, y: r.y + r.h / 2, k: Math.min(1, (W - 60) / (r.w || 1), (H - 170) / (r.h || 1)) }; }
   const k = clamp(c.k, .05, 4); view = { k, x: W / 2 - c.x * k, y: H / 2 - c.y * k }; place(); saveView(); drawWires(); drawTabs(); drawBar();
@@ -436,9 +435,6 @@ function drawBar() {
     for (const [k, t] of [['line', 'Strich'], ['arrow', 'Pfeil'], ['both', 'Beidseitiger Pfeil']]) b(k, t, () => { l.kind = k; commit(); drawWires(); drawBar(); }, l.kind === k);
     if (l.kind === 'arrow') b('flip', 'Richtung umkehren', () => { [l.a, l.b] = [l.b, l.a]; commit(); drawWires(); });
     b('del', 'Löschen', remove);
-  }
-  else if (page === MAIN) {
-    const t = mk('button', 'put', tray.hidden ? 'Elemente einfügen' : 'Fertig'); t.prepend(icon('tray')); t.title = 'Elemente von den Seiten einfügen'; t.onclick = () => { showTray(tray.hidden); drawBar(); }; bar.append(t);
   }
   bar.hidden = !bar.childNodes.length; barSpot();
 }
@@ -680,15 +676,19 @@ function putBeside(els) { // ganze Seite angetippt: rechts neben das Vorhandene
 }
 const measured = e => { const n = nodes.get(e.id); return n ? { ...e, mw: n.offsetWidth, mh: n.offsetHeight } : e; };
 function showTray(on) { tray.hidden = !on; if (on) drawTray(); }
+function foldTray(shut) { // eingeklappt schwebt nur noch der Knopf
+  tray.classList.toggle('shut', shut); const b = $('trayOn'), t = shut ? 'Elemente einfügen' : 'Leiste einklappen'; b.setAttribute('aria-expanded', !shut); b.setAttribute('aria-label', t); b.title = t; refit();
+}
+$('trayOn').onclick = () => { const shut = !tray.classList.contains('shut'); finishEdit(); foldTray(shut); try { localStorage.setItem('mindmap:tray', shut ? '0' : '1'); } catch {} };
 function drawTray() {
   const groups = cur.pages.map((p, i) => [i, p, cur.els.filter(e => e.p === p.id).map(measured).sort((a, b) => a.y - b.y || a.x - b.x)]).filter(g => g[2].length);
-  tray.replaceChildren(...groups.map(([i, p, els]) => {
+  $('chips').replaceChildren(...groups.map(([i, p, els]) => {
     const P = extent(p, els), g = mk('section'), h = mk('h3', '', `Seite ${i + 1}`), all = mk('button', 'chip whole');
     all.append(paint(sv('svg', { viewBox: `${P.x} 0 ${P.w} ${P.h}` }), els, cur.links), mk('span', '', 'Ganze Seite')); pull(all, els, () => putBeside(els)); g.append(h, all);
     for (const e of els) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); pull(c, [e], () => putIn([e], ...vacant())); g.append(c); }
     return g;
   }));
-  if (!groups.length) tray.append(mk('p', '', 'Auf den Seiten liegt noch nichts.'));
+  if (!groups.length) $('chips').append(mk('p', '', 'Auf den Seiten liegt noch nichts.'));
 }
 function pull(b, els, tapped) { // herausziehen oder antippen; quer dazu scrollt die Leiste (touch-action)
   let s = null, g = null; const end = () => { s = null; g?.remove(); g = null; };
@@ -773,7 +773,7 @@ if (Store.empty()) {
     els: [t('a', 'p1', 'Der kleine Prinz', 'oval', 390, 270), t('b', 'p1', 'Die Rose: Verantwortung für das, was man liebt', 'rect', 190, 440), t('c', 'p1', 'Der Fuchs: zähmen heißt, sich vertraut machen', 'rect', 600, 120), { id: 'd', p: 'p1', type: 'emoji', char: '🌹', size: 72, x: 170, y: 130 }, t('e', 'p1', 'Man sieht nur mit dem Herzen gut', 'oval', 610, 420),
       t('f', 'p2', 'Was nehme ich mit?', 'oval', 220, 280), t('g', 'p2', 'Mir mehr Zeit für Freunde nehmen', 'rect', 560, 280)] });
 }
-{ let on = true; try { on = localStorage.getItem('mindmap:tabs') !== '0'; } catch {} showTabs(on); }
+{ const on = k => { try { return localStorage.getItem(k) !== '0'; } catch { return true; } }; showTabs(on('mindmap:tabs')); foldTray(!on('mindmap:tray')); }
 route(); drawSync(); Sync.run();
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
