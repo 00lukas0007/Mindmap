@@ -51,7 +51,7 @@ function drawFinder() {
     o.append(pic, mk('span', 'nm', d.name), mk('span', 'sub', d.kind === 'folder' ? (n === 1 ? '1 Objekt' : n + ' Objekte') : (d.pages.length === 1 ? '1 Seite' : d.pages.length + ' Seiten') + (d.updated > 1 ? ' · ' + when(d.updated) : '')));
     o.onclick = () => { if (!justDragged) go((d.kind === 'folder' ? 'f-' : 'b-') + d.id); };
     o.addEventListener('pointerdown', e => dragItem(e, d, w));
-    o.oncontextmenu = e => { e.preventDefault(); itemMenu(d); };
+    o.oncontextmenu = e => { e.preventDefault(); if (!byTouch) itemMenu(d); };
     const m = mk('button', 'icon more'); m.setAttribute('aria-label', 'Aktionen für ' + d.name); m.append(icon('more')); m.onclick = () => itemMenu(d);
     w.append(o, m); return w;
   }));
@@ -104,7 +104,7 @@ function paint(s, els, links) {
 }
 function itemMenu(d) {
   const m = mk('div', 'menu');
-  m.append(btn('Umbenennen', () => rename(d), ''), btn('Verschieben', () => moveMenu(d), ''));
+  m.append(btn('Umbenennen', () => rename(d), ''), btn('In Ordner verschieben', () => moveMenu(d), ''));
   if (d.kind === 'book') m.append(btn('Duplizieren', () => { closeDlg(); Store.save({ ...structuredClone(d), id: Store.id(), name: (d.name + ' Kopie').slice(0, 120) }); drawFinder(); }, ''));
   m.append(btn('Löschen', () => { closeDlg(); removeItem(d); }, 'danger'));
   openDlg(d.name, m);
@@ -115,6 +115,7 @@ function moveMenu(d) {
   const m = mk('div', 'menu'), add = (p, name, n) => { const b = btn(name, () => { closeDlg(); moveTo(d, p); }, ''); b.style.paddingLeft = 12 + n * 18 + 'px'; b.disabled = p === d.parent; m.append(b); };
   add('', 'Mindmap', 0);
   (function walk(p, n) { for (const f of kids(p)) if (f.kind === 'folder' && f.id !== d.id) { add(f.id, f.name, n); walk(f.id, n + 1); } })('', 1);
+  m.append(btn('Neuer Ordner …', () => askName('Neuer Ordner', '', 'Anlegen', name => { const id = Store.id(); Store.save({ id, kind: 'folder', name, parent: Store.get(d.parent) ? d.parent : '' }); moveTo(d, id); }), ''));
   openDlg(`„${d.name}“ verschieben`, m);
 }
 function removeItem(d) {
@@ -122,24 +123,37 @@ function removeItem(d) {
   gone.forEach(x => Store.save({ ...x, deleted: true })); drawFinder();
   toast(`„${d.name.length > 24 ? d.name.slice(0, 23) + '…' : d.name}“ gelöscht`, 'Rückgängig', () => { gone.forEach(x => Store.save({ ...x })); drawFinder(); });
 }
-// Mit der Maus auf einen Ordner oder den Pfad ziehen; auf dem iPhone geht das übers Menü
-let justDragged = false;
+// Auf einen Ordner oder den Pfad ziehen: mit der Maus sofort, mit dem Finger nach kurzem Halten.
+// Halten und loslassen ohne zu ziehen öffnet das Menü.
+let justDragged = false, lifted = false, byTouch = false;
 function dragItem(e, d, node) {
-  if (e.pointerType !== 'mouse' || e.button) return;
-  const sx = e.clientX, sy = e.clientY; let g = null, over = null;
+  byTouch = e.pointerType !== 'mouse'; if (e.button || !e.isPrimary || lifted) return;
+  const id = e.pointerId, sx = e.clientX, sy = e.clientY, touch = byTouch; let x = sx, y = sy, g = null, over = null, hold = 0, roll = 0;
+  const fits = t => { const p = t.dataset.into; return p !== d.id && p !== d.parent && !(p && inside(p, d.id)); };
+  const aim = () => { const t = document.elementFromPoint(x, y)?.closest('[data-into]'); over?.classList.remove('drop'); over = t && fits(t) ? t : null; over?.classList.add('drop'); };
+  const drag = () => {
+    g = mk('div', 'item', d.name); g.id = 'ghost'; document.body.append(g); node.classList.add('dragging');
+    document.querySelectorAll('#finder [data-into]').forEach(t => t.classList.toggle('can', fits(t)));
+    roll = setInterval(() => { const r = list.getBoundingClientRect(), v = y > r.bottom - 60 ? 8 : y < r.top + 40 && y > r.top - 10 ? -8 : 0; if (v) { list.scrollTop += v; aim(); } }, 16);
+  };
   const mv = ev => {
-    if (!g) { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return; g = mk('div', 'item', d.name); g.id = 'ghost'; document.body.append(g); node.classList.add('dragging'); }
-    g.style.left = ev.clientX + 'px'; g.style.top = ev.clientY + 'px';
-    const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-into]');
-    over?.classList.remove('drop'); over = t && t.dataset.into !== d.id && t.dataset.into !== d.parent && !(t.dataset.into && inside(t.dataset.into, d.id)) ? t : null; over?.classList.add('drop');
+    if (ev.pointerId !== id) return; x = ev.clientX; y = ev.clientY; const far = Math.hypot(x - sx, y - sy);
+    if (touch && !lifted) { if (far > 10) end(); return; }
+    if (!g) { if (far < (touch ? 10 : 6)) return; lifted = true; drag(); }
+    g.style.left = x + 'px'; g.style.top = y - (touch ? 44 : 0) + 'px'; aim();
   };
-  const up = () => {
-    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    if (!g) return; g.remove(); node.classList.remove('dragging'); justDragged = true; setTimeout(() => justDragged = false);
-    if (over) { over.classList.remove('drop'); moveTo(d, over.dataset.into); }
+  const end = () => {
+    clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', stop);
+    g?.remove(); node.classList.remove('dragging', 'held'); over?.classList.remove('drop'); document.querySelectorAll('.can').forEach(t => t.classList.remove('can'));
+    if (lifted) { justDragged = true; setTimeout(() => justDragged = lifted = false, touch ? 60 : 0); }
   };
-  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  const stop = ev => { if (ev.pointerId === id) end(); };
+  const up = ev => { if (ev.pointerId !== id) return; const was = lifted, to = over; end(); if (to) moveTo(d, to.dataset.into); else if (was && !g) itemMenu(d); };
+  if (touch) hold = setTimeout(() => { lifted = true; node.classList.add('held'); }, 420);
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', stop);
 }
+// Solange ein Notizbuch am Finger hängt, weder scrollen noch danach antippen
+for (const t of ['touchmove', 'touchend']) list.addEventListener(t, e => { if (lifted && e.cancelable) e.preventDefault(); }, { passive: false });
 $('newFolder').onclick = () => askName('Neuer Ordner', '', 'Anlegen', name => { Store.save({ id: Store.id(), kind: 'folder', name, parent: here }); drawFinder(); });
 function formatPick(land, fn) { // zwei Tasten: hoch oder quer
   const g = mk('div', 'seg'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Format');
@@ -778,7 +792,7 @@ addEventListener('pagehide', flush); document.addEventListener('visibilitychange
 let redrawT;
 Store.onChange(d => {
   if (!d) return toast('Speichern nicht möglich. Bitte Sicherung kopieren.');
-  if (!cur) { clearTimeout(redrawT); redrawT = setTimeout(() => !cur && drawFinder(), 50); return; }
+  if (!cur) { clearTimeout(redrawT); redrawT = setTimeout(function again() { if (cur) return; if (lifted) redrawT = setTimeout(again, 300); else drawFinder(); }, 50); return; }
   if (d.id !== cur.id) return;
   if (d.deleted) { editing = null; return go(''); }
   stale = true; settle();

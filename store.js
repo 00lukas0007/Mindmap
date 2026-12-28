@@ -85,6 +85,7 @@ const Store = (() => {
     get: id => { const d = docs.get(id); return d && !d.deleted ? d : null; },
     all: () => [...docs.values()].filter(d => !d.deleted),
     save(d) {
+      if (d.kind === 'book') d.main ||= { els: [], links: [] }; // neue Notizbücher haben noch keine Hauptseite
       d.updated = Math.max(Date.now(), (docs.get(d.id)?.updated || 0) + 1);
       docs.set(d.id, d); persist(d); saved();
     },
