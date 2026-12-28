@@ -1,7 +1,7 @@
 'use strict';
 /* Speicher. Jeder Ordner und jedes Notizbuch ist ein eigenes Dokument:
    {id, kind:'folder'|'book', name, parent, updated, deleted?, pages?, els?, links?, main?}
-   pages: [{id, land, ext?}], els liegen mit p auf einer Seite, x/y zählen ab deren linker oberer Ecke.
+   pages: [{id, land, ext?, name?}], els liegen mit p auf einer Seite, x/y zählen ab deren linker oberer Ecke.
    main: {els, links} ist die Hauptseite ohne Rand, ihre Elemente tragen p = MAIN.
    Die App kennt nur Store. sync.js hängt sich mit onSave, raw und merge ein
    und lässt sich so gegen einen anderen Dienst tauschen.
@@ -36,7 +36,7 @@ const Store = (() => {
     if (d.deleted) o.deleted = true;
     if (o.kind === 'book') {
       const list = Array.isArray(d.pages) ? d.pages : [], had = new Set();
-      o.pages = list.filter(p => p && okId(p.id) && !had.has(p.id) && had.add(p.id)).map(p => ({ id: p.id, land: !!p.land, ext: Math.min(80, Math.max(0, Math.round(num(p.ext)))) }));
+      o.pages = list.filter(p => p && okId(p.id) && !had.has(p.id) && had.add(p.id)).map(p => ({ id: p.id, land: !!p.land, ext: Math.min(80, Math.max(0, Math.round(num(p.ext)))), ...(str(p.name, 60).trim() && { name: str(p.name, 60).trim() }) }));
       if (!o.pages.length) o.pages = [{ id: 'p1', land: true }];
       o.els = cleanEls(d.els, e => had.has(e.p) ? e.p : o.pages[0].id);
       if (!list.length && o.els.length) fromBoard(o);
