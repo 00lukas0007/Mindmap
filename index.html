@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Mindmap</title>
+<meta name="claude:search" content="A minimalist notebook app in German for mind map notes after reading. A Finder-like overview holds folders and notebooks; each notebook has sheets in portrait or landscape, and pages can be added. You drag in text blocks with a square or oval frame and emojis, and connect them with lines and arrows. Plain black and white, light and dark. Also called concept map or book notes.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mindmap">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-180.png">
+<style>
+/* Schwarz-weiß, hell und dunkel */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#000);--card:light-dark(#fff,#1c1c1e);--ink:light-dark(#000,#fff);--desk:light-dark(#ececec,#000);
+  --soft:light-dark(#666,#a0a0a0);--line:light-dark(#d4d4d4,#3a3a3c);--hover:light-dark(#ededed,#2c2c2e);
+  --acc:light-dark(#000,#fff);--warn:light-dark(#c4161c,#ff6961)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+button,input,textarea{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;border-radius:10px;min-height:44px;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:disabled{opacity:.3;cursor:default}
+@media(hover:hover){button:not(:disabled):hover{background:var(--hover)}}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
+.icon{width:44px;display:grid;place-items:center;padding:0;flex:none}
+.view{position:fixed;inset:0 0 auto 0;height:var(--h,100%);display:flex;flex-direction:column;
+  padding-top:env(safe-area-inset-top,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+
+/* Übersicht */
+#finder header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:14px max(16px,3vw) 10px}
+#crumbs{flex:1 1 220px;display:flex;flex-wrap:wrap;align-items:center;font-size:18px}
+#crumbs button{padding:0 8px;color:var(--soft);max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#crumbs button:first-child{margin-left:-8px}
+#crumbs button:last-of-type{color:var(--ink);font-weight:650;font-size:24px}
+#crumbs span{color:var(--soft)}
+.acts{display:flex;gap:8px;align-items:center;flex:0 1 auto}
+#q{width:190px;height:44px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:0 12px;-webkit-appearance:none;appearance:none;flex:1 1 120px}
+#q::placeholder{color:var(--soft)}
+.btn{border:1px solid var(--line);padding:0 14px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+@media(hover:hover){.btn.main:not(:disabled):hover{background:var(--acc);border-color:var(--acc)}}
+#list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px max(16px,3vw) calc(32px + env(safe-area-inset-bottom,0px));
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:20px 16px;align-content:start}
+.item{position:relative;border-radius:14px}
+.item .open{display:block;width:100%;padding:8px 8px 6px;text-align:left;border-radius:14px;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.pic{display:block;aspect-ratio:1/1}
+.pic svg{width:100%;height:100%;display:block;pointer-events:none}
+.nm{display:block;margin-top:8px;padding-right:34px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub{display:block;font-size:13px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .more{position:absolute;right:2px;bottom:6px;color:var(--soft)}
+.drop{background:var(--hover)!important;outline:2px solid var(--acc)}
+.dragging{opacity:.4}
+.none{grid-column:1/-1;text-align:center;color:var(--soft);padding:16vh 16px}
+@media(max-width:600px){.acts{flex:1 1 100%}#list{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}.btn .long{display:none}}
+
+/* Notizbuch */
+#board header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--bg);z-index:3}
+.lead{display:flex;align-items:center}
+#title{font-weight:650;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.end{display:flex;justify-content:flex-end}
+#tools{display:flex;align-items:center;gap:2px}
+#tools i{width:1px;height:26px;background:var(--line);margin:0 6px;flex:none}
+#tools button{display:grid;justify-items:center;align-content:center;padding:4px 10px;min-width:48px;min-height:48px;touch-action:none;user-select:none;-webkit-user-select:none;font-size:13px;line-height:1.3}
+#tools [aria-pressed=true]{background:var(--ink)!important;color:var(--bg)}
+@media(max-width:900px){#board header{grid-template-columns:minmax(0,1fr) auto}#tools{grid-row:2;grid-column:1/-1;justify-content:center;border-top:1px solid var(--line);margin:6px -10px -6px;padding:4px 10px}#tools b{display:none}}
+#tools b{font-weight:400}
+#stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:var(--desk)}
+.page{position:absolute;background:var(--card);box-shadow:0 0 0 1px var(--line)}
+.phead,.longer{position:absolute;display:flex;align-items:center;transform-origin:0 100%;transform:scale(calc(1/var(--k,1)))}
+.phead{color:var(--soft);font-size:14px;height:44px;white-space:nowrap}
+.longer{transform-origin:50% 0;width:44px;height:44px;margin-left:-22px;justify-content:center;border-radius:50%;border:1px solid var(--line);background:var(--card)}
+.mid{flex:1;position:relative;display:flex;min-height:0}
+#over{position:absolute;inset:0;z-index:6;background:var(--desk);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:20px max(16px,3vw) calc(32px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:18px 14px;align-content:start}
+#over .item.now .pic{outline:2px solid var(--ink);outline-offset:4px;border-radius:4px}
+#over .open{padding:10px}
+#over .add .pic{display:grid;place-items:center;border:1.5px dashed var(--soft);border-radius:8px;color:var(--soft)}
+#over .pic{aspect-ratio:4/3}
+.overview #tools{visibility:hidden}
+#over .add .pic svg{width:28px;height:28px}
+@media(max-width:900px){#board.overview #tools{display:none}}
+#overview[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media(max-width:600px){#over{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 6px;padding-inline:10px}#fit{display:none}}
+#bar .count{min-width:64px;padding:0 8px;font-size:15px;font-variant-numeric:tabular-nums}
+#stage.linking{cursor:crosshair}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#wires{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible}
+#wires .w{stroke:var(--ink);stroke-width:2;fill:none;stroke-linecap:round;pointer-events:none}
+#wires .hd{fill:var(--ink);pointer-events:none}
+#wires .hit{stroke:transparent;stroke-width:26;pointer-events:stroke;cursor:pointer}
+#wires .sel .w{stroke:var(--acc);stroke-width:3}#wires .sel .hd{fill:var(--acc)}
+#wires .draft{opacity:.6}
+.el{position:absolute;transform:translate(-50%,-50%);cursor:move}
+.linking .el{cursor:crosshair}
+.text{width:max-content;font-size:17px;max-width:15.3em;min-width:4.2em;min-height:2.8em;display:grid;place-items:center;background:var(--card);border:2px solid var(--ink);border-radius:.6em;padding:.6em .95em}
+.text.sized{max-width:none}
+.text.oval{border-radius:50%;padding:1.05em 1.75em}
+.text .t{line-height:1.35;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere;outline:0;min-width:1ch;max-width:100%}
+.text .t:empty::before{content:"Text";color:var(--soft)}
+.edit{cursor:text}.edit .t{user-select:text;-webkit-user-select:text}
+.emoji{line-height:1.2;text-align:center}
+.el.sel{outline:2px solid var(--acc);outline-offset:4px}
+.text.oval.sel{outline:0;box-shadow:0 0 0 4px var(--bg),0 0 0 6px var(--acc)}
+.el.aim{outline:3px dashed var(--acc);outline-offset:5px}
+.grip{position:absolute;right:-24px;bottom:-24px;width:44px;height:44px;cursor:nwse-resize;display:none}
+.grip::after{content:"";position:absolute;left:13px;top:13px;width:16px;height:16px;border-radius:50%;background:var(--acc);border:2px solid var(--bg)}
+.side{position:absolute;right:-22px;top:0;bottom:20px;width:30px;cursor:ew-resize;display:none}
+.side::after{content:"";position:absolute;left:4px;top:calc(50% + 10px);width:8px;height:22px;margin-top:-11px;border-radius:4px;background:var(--acc);border:1.5px solid var(--bg);box-sizing:content-box}
+.sel:not(.edit)>.grip,.sel:not(.edit)>.side{display:block}
+#ctx{position:absolute;z-index:5;display:flex;background:var(--ink);color:var(--bg);border-radius:12px;padding:0 4px;box-shadow:0 4px 18px rgb(0 0 0/.25);white-space:nowrap}
+#ctx button{padding:0 10px;font-size:15px;border-radius:8px}
+@media(max-width:480px){#ctx{padding:0 2px}#ctx button{padding:0 8px;font-size:14px}}
+@media(hover:hover){#ctx button:not(:disabled):hover{background:var(--soft)}}
+#bar{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;align-items:center;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;z-index:4;max-width:calc(100% - 20px)}
+#bar [aria-pressed=true]{background:var(--hover);color:var(--acc)}
+#bar p{margin:0;padding:8px 12px;font-size:14px}
+.typing #bar{bottom:10px}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));max-height:min(300px,40vh);overflow-y:auto;margin:14px -6px 0}
+.picks button{font-size:28px;line-height:1;padding:0;aspect-ratio:1}
+#emoji{font-size:22px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.seg button{border:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:8px}
+.seg [aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+#ghost{position:fixed;z-index:9;pointer-events:none;transform:translate(-50%,-50%);left:0;top:0;opacity:.85}
+#ghost.item{width:150px;padding:8px 14px;background:var(--card);border:1px solid var(--acc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Dialoge */
+dialog{border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);padding:20px;width:min(420px,calc(100vw - 32px));max-height:85%;overflow:auto}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+dialog h2{margin:0 0 14px;font-size:20px;line-height:1.25;overflow-wrap:anywhere}
+dialog p{margin:0 0 14px;color:var(--soft)}
+dialog input,dialog textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;min-height:46px;display:block}
+.alert{color:var(--warn)}
+dialog .row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+dialog .menu{display:grid}
+dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.danger{color:var(--warn)}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:10;background:var(--ink);color:var(--bg);border-radius:12px;padding:4px 16px;display:flex;align-items:center;gap:6px;min-height:46px;width:max-content;max-width:calc(100vw - 24px)}
+#toast button{font-weight:650;padding:0 10px}
+@media(hover:hover){#toast button:hover{background:none;text-decoration:underline}}
+</style>
+</head>
+<body>
+
+<main class="view" id="finder">
+  <header>
+    <nav id="crumbs" aria-label="Pfad"></nav>
+    <div class="acts">
+      <input id="q" type="search" placeholder="Suchen" aria-label="Notizbücher durchsuchen" autocomplete="off">
+      <button class="btn" id="newFolder" aria-label="Neuer Ordner"><svg class="ic"><use href="#i-folder"/></svg><span class="long">Ordner</span></button>
+      <button class="btn main" id="newBoard" aria-label="Neues Notizbuch"><svg class="ic"><use href="#i-plus"/></svg><span class="long">Notizbuch</span></button>
+      <button class="icon" id="backup" aria-label="Sync und Sicherung"><svg class="ic"><use href="#i-sync"/></svg></button>
+    </div>
+  </header>
+  <div id="list"></div>
+</main>
+
+<main class="view" id="board" hidden>
+  <header>
+    <div class="lead">
+      <button class="icon" id="back" aria-label="Zur Übersicht"><svg class="ic"><use href="#i-back"/></svg></button>
+      <button id="title" title="Umbenennen"></button>
+    </div>
+    <div id="tools" role="toolbar" aria-label="Elemente">
+      <button data-tool="rect" aria-label="Textblock eckig"><svg class="ic"><use href="#i-rect"/></svg><b>Eckig</b></button>
+      <button data-tool="oval" aria-label="Textblock oval"><svg class="ic"><use href="#i-oval"/></svg><b>Oval</b></button>
+      <button data-tool="emoji" aria-label="Emoji"><svg class="ic"><use href="#i-emoji"/></svg><b>Emoji</b></button>
+      <i></i>
+      <button data-link="line" aria-pressed="false" aria-label="Verbindung: Strich"><svg class="ic"><use href="#i-line"/></svg><b>Strich</b></button>
+      <button data-link="arrow" aria-pressed="false" aria-label="Verbindung: Pfeil"><svg class="ic"><use href="#i-arrow"/></svg><b>Pfeil</b></button>
+      <button data-link="both" aria-pressed="false" aria-label="Verbindung: beidseitiger Pfeil"><svg class="ic"><use href="#i-both"/></svg><b>Doppelpfeil</b></button>
+    </div>
+    <div class="end">
+      <button class="icon" id="undo" aria-label="Rückgängig"><svg class="ic"><use href="#i-undo"/></svg></button>
+      <button class="icon" id="redo" aria-label="Wiederholen"><svg class="ic"><use href="#i-redo"/></svg></button>
+      <button class="icon" id="newPage" aria-label="Neue Seite" title="Neue Seite"><svg class="ic"><use href="#i-page"/></svg></button>
+      <button class="icon" id="overview" aria-label="Alle Seiten" title="Alle Seiten" aria-pressed="false"><svg class="ic"><use href="#i-grid"/></svg></button>
+      <button class="icon" id="fit" aria-label="Ganze Seite zeigen"><svg class="ic"><use href="#i-fit"/></svg></button>
+    </div>
+  </header>
+  <div class="mid">
+  <div id="stage">
+    <div id="world"><svg id="wires" aria-hidden="true"></svg></div>
+    <div id="bar" hidden></div>
+    <div id="ctx" role="menu" hidden></div>
+  </div>
+  <div id="over" hidden></div>
+  </div>
+</main>
+
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M5 10a7.5 7.5 0 0 1 13-2.500L20 10M20 5v5h-5M19 14a7.500 7.500 0 0 1-13 2.500L4 14M4 19v-5h5"/></symbol>
+  <symbol id="i-page" viewBox="0 0 24 24"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8M18 2.500v6M15 5.500h6M9 14h6"/></symbol>
+  <symbol id="i-port" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="1.500"/></symbol>
+  <symbol id="i-land" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="1.500"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-rect" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 12h8"/></symbol>
+  <symbol id="i-oval" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9.5" ry="6.5"/><path d="M8 12h8"/></symbol>
+  <symbol id="i-emoji" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5"/></symbol>
+  <symbol id="i-line" viewBox="0 0 24 24"><path d="M4 18L20 6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 18L20 6M13 6h7v7"/></symbol>
+  <symbol id="i-both" viewBox="0 0 24 24"><path d="M4 18L20 6M14 6h6v6M4 12v6h6"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></symbol>
+  <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 9h15M15 5l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 15V6a2 2 0 0 1 2-2h9"/></symbol>
+</svg>
+
+<script src="store.js"></script>
+<script src="sync.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
