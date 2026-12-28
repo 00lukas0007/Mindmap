@@ -1,12 +1,13 @@
 'use strict';
 /* Speicher. Jeder Ordner und jedes Notizbuch ist ein eigenes Dokument:
-   {id, kind:'folder'|'book', name, parent, updated, deleted?, pin?, pages?, els?, links?, main?, free?, tint?, bare?}
+   {id, kind:'folder'|'book', name, parent, updated, deleted?, pin?, pages?, els?, links?, main?, free?, tint?, bare?, wires?}
    pages: [{id, land, ext?, name?}], els liegen mit p auf einer Seite, x/y zählen ab deren linker oberer Ecke.
    main: {els, links} ist die Hauptseite ohne Rand, ihre Elemente tragen p = MAIN.
    free: {dots, links} sind Linien mit mindestens einem freien Ende. Ein dot ist so ein Ende: {id, p, x, y, fs}.
    Sie liegen getrennt, weil ältere Versionen links ohne zwei Elemente wegwerfen.
    tint: {Element-id: {rim?, fill?}} sind die Farben von Rand und Feld, aus demselben Grund getrennt.
    bare: ids der Textblöcke ohne Rahmen. In els stehen sie als rect, ältere Versionen zeigen sie dann mit Rahmen.
+   wires: {Linien-id: {bend?, rim?}} für Bögen und Farben. bend: So weit liegt die Mitte neben der geraden Linie, gemessen an deren Länge; das Vorzeichen ist die Seite.
    Die App kennt nur Store. sync.js hängt sich mit onSave, raw und merge ein
    und lässt sich so gegen einen anderen Dienst tauschen.
    Bei zwei Fassungen gewinnt die neuere (updated); Gelöschtes bleibt als Marke erhalten.
@@ -44,13 +45,23 @@ const Store = (() => {
     const used = new Set(links.flatMap(l => [l.a, l.b])); return { dots: dots.filter(d => used.has(d.id)), links };
   }
 
+  const okColor = v => typeof v === 'string' && /^[a-z]{1,12}$/.test(v);
   function cleanTint(t, o) {
-    const out = {}, ok = v => typeof v === 'string' && /^[a-z]{1,12}$/.test(v);
+    const out = {}, ok = okColor;
     for (const { id, type } of [...o.els, ...o.main.els]) { const c = type === 'text' && t && Object.hasOwn(t, id) && t[id]; if (c && (ok(c.rim) || ok(c.fill))) out[id] = { ...(ok(c.rim) && { rim: c.rim }), ...(ok(c.fill) && { fill: c.fill }) }; }
     return out;
   }
 
   const cleanBare = (b, o) => { const had = new Set(Array.isArray(b) ? b : []); return [...o.els, ...o.main.els].filter(e => e.type === 'text' && e.shape === 'rect' && had.has(e.id)).map(e => e.id); };
+
+  function cleanWires(w, o) {
+    const out = {};
+    for (const { id } of [...o.links, ...o.main.links, ...o.free.links]) {
+      const v = w && Object.hasOwn(w, id) && w[id] || {}, bend = typeof v.bend === 'number' && Number.isFinite(v.bend) ? Math.min(1.5, Math.max(-1.5, v.bend)) : 0, rim = okColor(v.rim);
+      if (bend || rim) out[id] = { ...(bend && { bend }), ...(rim && { rim: v.rim }) };
+    }
+    return out;
+  }
 
   // Fremde Daten (Sicherung, Sync) nie ungeprüft übernehmen
   function clean(d) {
@@ -67,7 +78,7 @@ const Store = (() => {
       o.links = cleanLinks(d.links, o.els);
       const ids = new Set(o.els.map(e => e.id)), els = cleanEls(d.main?.els, () => MAIN).filter(e => !ids.has(e.id));
       o.main = { els, links: cleanLinks(d.main?.links, els) };
-      o.free = cleanFree(d.free, o); o.tint = cleanTint(d.tint, o); o.bare = cleanBare(d.bare, o);
+      o.free = cleanFree(d.free, o); o.tint = cleanTint(d.tint, o); o.bare = cleanBare(d.bare, o); o.wires = cleanWires(d.wires, o);
     }
     return o;
   }
@@ -83,10 +94,11 @@ const Store = (() => {
   }
   function merge(raw, keep = true) {
     const d = clean(raw), old = d && docs.get(d.id);
-    // Ältere Versionen kennen pin, free, tint und bare nicht und lassen sie weg: eigene behalten und neu verteilen
+    // Ältere Versionen kennen pin, free, tint, bare und wires nicht und lassen sie weg: eigene behalten und neu verteilen
     const known = d && old && d.parent !== GONE, unpinned = known && old.pin && raw.pin === undefined, unfree = known && d.kind === 'book' && old.free?.links.length > 0 && raw.free === undefined,
       untint = known && d.kind === 'book' && Object.keys(old.tint || {}).length > 0 && raw.tint === undefined,
-      unbare = known && d.kind === 'book' && old.bare?.length > 0 && raw.bare === undefined, own = unpinned || unfree || untint || unbare;
+      unbare = known && d.kind === 'book' && old.bare?.length > 0 && raw.bare === undefined,
+      unwired = known && d.kind === 'book' && Object.keys(old.wires || {}).length > 0 && raw.wires === undefined, own = unpinned || unfree || untint || unbare || unwired;
     if (own && old.updated === d.updated) { old.updated++; persist(old); }
     if (!d || (old && old.updated >= d.updated)) return false;
     if (unpinned) d.pin = true;
@@ -97,6 +109,7 @@ const Store = (() => {
     if (unfree) d.free = cleanFree(old.free, d);
     if (untint) d.tint = cleanTint(old.tint, d);
     if (unbare) d.bare = cleanBare(old.bare, d);
+    if (unwired) d.wires = cleanWires(old.wires, d);
     docs.set(d.id, d);
     if (keep || lost || own) persist(d);
     subs.forEach(f => f(d));
@@ -121,7 +134,7 @@ const Store = (() => {
     all: () => [...docs.values()].filter(d => !d.deleted),
     trash: () => [...docs.values()].filter(d => d.deleted && d.parent !== GONE),
     save(d) {
-      if (d.kind === 'book') { d.main ||= { els: [], links: [] }; d.free ||= { dots: [], links: [] }; d.tint ||= {}; d.bare ||= []; } // fehlt neuen Notizbüchern noch
+      if (d.kind === 'book') { d.main ||= { els: [], links: [] }; d.free ||= { dots: [], links: [] }; d.tint ||= {}; d.bare ||= []; d.wires ||= {}; } // fehlt neuen Notizbüchern noch
       d.updated = Math.max(Date.now(), (docs.get(d.id)?.updated || 0) + 1);
       docs.set(d.id, d); persist(d); saved();
     },
