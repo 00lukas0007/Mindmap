@@ -1,0 +1,95 @@
+'use strict';
+/* Speicher. Jeder Ordner und jedes Notizbuch ist ein eigenes Dokument:
+   {id, kind:'folder'|'book', name, parent, updated, deleted?, pages?, els?, links?}
+   pages: [{id, land, ext?}], els liegen mit p auf einer Seite, x/y zählen ab deren linker oberer Ecke.
+   Die App kennt nur Store. sync.js hängt sich mit onSave, raw und merge ein
+   und lässt sich so gegen einen anderen Dienst tauschen.
+   Bei zwei Fassungen gewinnt die neuere (updated); Gelöschtes bleibt als Marke erhalten. */
+// ext: wie oft die Seite um ein Viertel ihrer ursprünglichen Höhe verlängert wurde
+const Paper = p => { const [w, h] = p.land ? [792, 560] : [560, 792]; return { w, h: h * (1 + (p.ext || 0) / 4), base: h }; };
+const Store = (() => {
+  const PRE = 'mindmap:doc:', docs = new Map(), subs = [];
+  let saved = () => {}, failed = false;
+
+  const str = (v, n) => String(v ?? '').slice(0, n);
+  const num = v => Number.isFinite(+v) ? +v : 0;
+  const okId = v => typeof v === 'string' && /^[a-z0-9]{1,40}$/.test(v);
+
+  // Fremde Daten (Sicherung, Sync) nie ungeprüft übernehmen
+  function clean(d) {
+    if (!d || !okId(d.id) || !['folder', 'book', 'board'].includes(d.kind)) return null;
+    const o = { id: d.id, kind: d.kind === 'folder' ? 'folder' : 'book', name: str(d.name, 120) || 'Ohne Namen', parent: okId(d.parent) ? d.parent : '', updated: num(d.updated) };
+    if (d.deleted) o.deleted = true;
+    if (o.kind === 'book') {
+      const list = Array.isArray(d.pages) ? d.pages : [], had = new Set();
+      o.pages = list.filter(p => p && okId(p.id) && !had.has(p.id) && had.add(p.id)).map(p => ({ id: p.id, land: !!p.land, ext: Math.min(80, Math.max(0, Math.round(num(p.ext)))) }));
+      if (!o.pages.length) o.pages = [{ id: 'p1', land: true }];
+      o.els = (Array.isArray(d.els) ? d.els : []).filter(e => e && okId(e.id)).map(e => {
+        const x = { id: e.id, p: had.has(e.p) ? e.p : o.pages[0].id, type: e.type === 'emoji' ? 'emoji' : 'text', x: num(e.x), y: num(e.y), mw: num(e.mw), mh: num(e.mh) };
+        if (x.type === 'emoji') { x.char = str(e.char, 40) || '🙂'; x.size = Math.min(600, Math.max(24, num(e.size) || 56)); }
+        else { x.text = str(e.text, 20000); x.shape = e.shape === 'oval' ? 'oval' : 'rect'; if (e.fs) x.fs = Math.min(200, Math.max(8, num(e.fs))); if (e.w) x.w = Math.max(24, num(e.w)); if (e.w && e.h) x.h = Math.max(16, num(e.h)); }
+        return x;
+      });
+      if (!list.length && o.els.length) fromBoard(o);
+      const ids = new Set(o.els.map(e => e.id));
+      o.links = (Array.isArray(d.links) ? d.links : []).filter(l => l && okId(l.id) && ids.has(l.a) && ids.has(l.b) && l.a !== l.b)
+        .map(l => ({ id: l.id, a: l.a, b: l.b, kind: ['line', 'arrow', 'both'].includes(l.kind) ? l.kind : 'line' }));
+    }
+    return o;
+  }
+  // Whiteboards der ersten Version hatten keine Seiten: alles auf ein Blatt schieben
+  function fromBoard(o) {
+    const xs = o.els.map(e => e.x), ys = o.els.map(e => e.y), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys);
+    o.pages[0].land = b - a > d - c; const { w, h } = Paper(o.pages[0]), k = Math.min(1, (w - 220) / (b - a || 1), (h - 120) / (d - c || 1));
+    for (const e of o.els) { e.x = w / 2 + (e.x - (a + b) / 2) * k; e.y = h / 2 + (e.y - (c + d) / 2) * k; }
+  }
+  function persist(d) {
+    try { localStorage.setItem(PRE + d.id, JSON.stringify(d)); failed = false; }
+    catch { if (!failed) { failed = true; subs.forEach(f => f(null)); } }
+  }
+  function merge(raw, keep = true) {
+    const d = clean(raw), old = d && docs.get(d.id);
+    if (!d || (old && old.updated >= d.updated)) return false;
+    docs.set(d.id, d);
+    if (keep) persist(d);
+    subs.forEach(f => f(d));
+    return true;
+  }
+
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k.startsWith(PRE)) continue;
+      try { const d = clean(JSON.parse(localStorage.getItem(k))); if (d) docs.set(d.id, d); } catch {}
+    }
+  } catch {}
+  addEventListener('storage', e => { // zweites Fenster im selben Browser
+    if (e.key?.startsWith(PRE) && e.newValue) try { merge(JSON.parse(e.newValue), false); } catch {}
+  });
+
+  return {
+    id: () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join(''),
+    empty: () => !docs.size,
+    get: id => { const d = docs.get(id); return d && !d.deleted ? d : null; },
+    all: () => [...docs.values()].filter(d => !d.deleted),
+    save(d) {
+      d.updated = Math.max(Date.now(), (docs.get(d.id)?.updated || 0) + 1);
+      docs.set(d.id, d); persist(d); saved();
+    },
+    merge, raw: () => [...docs.values()], onSave: f => { saved = f; },
+    onChange: f => subs.push(f),
+    dump: () => JSON.stringify({ app: 'mindmap', v: 1, docs: [...docs.values()].filter(d => !d.deleted) }),
+    load(text) {
+      const j = JSON.parse(text);
+      if (j?.app !== 'mindmap' || !Array.isArray(j.docs)) throw new Error('format');
+      let n = 0;
+      for (const d of j.docs) {
+        // Hier Gelöschtes darf eine Sicherung zurückholen
+        if (d && docs.get(d.id)?.deleted) d.updated = docs.get(d.id).updated + 1;
+        if (merge(d)) n++;
+      }
+      if (n) saved();
+      return n;
+    }
+  };
+})();
