@@ -96,11 +96,12 @@ function folderPic() {
   s.append(sv('path', { d: 'M22 32a8 8 0 0 1 8-8h32l12 13h56a8 8 0 0 1 8 8v51a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8z', fill: 'var(--line)' }), sv('path', { d: 'M22 52h116v44a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8z', fill: 'var(--hover)' }), sv('path', { d: 'M22 52h116', stroke: 'var(--soft)', 'stroke-width': 1.5, opacity: .5 }));
   return s;
 }
-const dims = e => ({ w: e.mw || (e.type === 'emoji' ? e.size * 1.3 : 120), h: e.mh || (e.type === 'emoji' ? e.size * 1.2 : 50) });
+const dims = e => e.type === 'dot' ? { w: 0, h: 0 } : ({ w: e.mw || (e.type === 'emoji' ? e.size * 1.3 : 120), h: e.mh || (e.type === 'emoji' ? e.size * 1.2 : 50) });
 // Startgröße neuer Elemente: auf bildschirmfüllenden Flächen größer, damit sie im Verhältnis so wirken wie auf einem Blatt mit Rand
 const startSize = p => cur.pages.some(x => x.id === p && !x.land) ? { fs: 17, size: 56 } : { fs: 24, size: 66 };
 // Strichstärke wächst mit dem Element, normale Größe = 1
-const weight = e => clamp(e.type === 'emoji' ? e.size / 56 : (e.fs || 17) / 17, 1, 2), linkWeight = (a, b) => b ? (weight(a) + weight(b)) / 2 : weight(a);
+const weight = e => clamp(e.type === 'emoji' ? e.size / 56 : (e.fs || 17) / 17, 1, 2), linkWeight = (a, b) => isDot(a) !== isDot(b) ? weight(isDot(a) ? b : a) : (weight(a) + weight(b)) / 2;
+const isDot = e => e?.type === 'dot'; // unsichtbares Element am freien Ende einer Linie, gehört genau zu dieser
 // Rahmen um Elemente, w/h kommen aus den gemerkten Maßen
 function around(els) {
   let a = 1e9, b = 1e9, c = -1e9, d = -1e9;
@@ -114,7 +115,10 @@ function extent(p, els) {
   const half = Math.max(w / 2, ...els.map(e => Math.abs(e.x - w / 2) + dims(e).w / 2 + 6)); return { x: w / 2 - half, w: half * 2, h: Math.max(h, low), base, low };
 }
 // Vorschau: in der Übersicht die erste Seite in Grundgröße, sonst eine ganze Seite oder die Hauptseite
+// Gespeichertes Notizbuch samt freien Linien
+const flat = d => d.free ? { ...d, els: [...d.els, ...d.free.dots.map(e => ({ ...e, type: 'dot' }))], links: [...d.links, ...d.free.links] } : d;
 function thumb(d, pid) {
+  d = flat(d);
   if (pid === MAIN) {
     const els = d.els.filter(e => e.p === MAIN), r = around(els), w = Math.max(r.w + 80, 640), h = Math.max(r.h + 80, 480);
     return paint(sv('svg', { viewBox: `${r.x + r.w / 2 - w / 2} ${r.y + r.h / 2 - h / 2} ${w} ${h}` }), els, d.links);
@@ -127,7 +131,7 @@ function paint(s, els, links) {
   const m = new Map(els.map(e => [e.id, e]));
   for (const l of links) { if (!m.has(l.a) || !m.has(l.b)) continue; const f = linkWeight(m.get(l.a), m.get(l.b)), g = sv('g', { stroke: 'var(--ink)', 'stroke-width': 2.5 * f, fill: 'var(--ink)' }); wire(g, l.kind, ends(m.get(l.a), m.get(l.b)), true, f); s.append(g); }
   for (const e of els) {
-    const { w, h } = dims(e);
+    if (isDot(e)) continue; const { w, h } = dims(e);
     if (e.type === 'emoji') { const t = sv('text', { x: e.x, y: e.y, 'font-size': e.size, 'text-anchor': 'middle', 'dominant-baseline': 'central' }); t.textContent = e.char; s.append(t); continue; }
     const at = { fill: 'var(--card)', stroke: 'var(--ink)', 'stroke-width': 2.5 * weight(e) };
     s.append(e.shape === 'oval' ? sv('ellipse', { cx: e.x, cy: e.y, rx: w / 2, ry: h / 2, ...at }) : sv('rect', { x: e.x - w / 2, y: e.y - h / 2, width: w, height: h, rx: 10, ...at }));
@@ -236,10 +240,11 @@ let cur = null, page = '', view = { x: 0, y: 0, k: 1 }, nodes = new Map(), sel =
 const el = id => cur.els.find(e => e.id === id), snap = () => JSON.stringify({ pages: cur.pages, els: cur.els, links: cur.links });
 
 // Im Speicher liegt die Hauptseite getrennt, hier zusammen mit den Seiten in els und links
-function join(d) { const c = structuredClone(d); c.els.push(...c.main.els); c.links.push(...c.main.links); delete c.main; return c; }
+function join(d) { const c = flat(structuredClone(d)); c.els.push(...c.main.els); c.links.push(...c.main.links); delete c.main; delete c.free; return c; }
 function split() {
-  const c = structuredClone({ pages: cur.pages, els: cur.els, links: cur.links }), on = new Set(c.els.filter(e => e.p === MAIN).map(e => e.id));
-  return { pages: c.pages, els: c.els.filter(e => !on.has(e.id)), links: c.links.filter(l => !on.has(l.a)), main: { els: c.els.filter(e => on.has(e.id)), links: c.links.filter(l => on.has(l.a)) } };
+  const c = structuredClone({ pages: cur.pages, els: cur.els, links: cur.links }), dots = c.els.filter(isDot), ends = new Set(dots.map(e => e.id)), open = c.links.filter(l => ends.has(l.a) || ends.has(l.b));
+  c.els = c.els.filter(e => !isDot(e)); c.links = c.links.filter(l => !open.includes(l)); const on = new Set(c.els.filter(e => e.p === MAIN).map(e => e.id));
+  return { pages: c.pages, els: c.els.filter(e => !on.has(e.id)), links: c.links.filter(l => !on.has(l.a)), main: { els: c.els.filter(e => on.has(e.id)), links: c.links.filter(l => on.has(l.a)) }, free: { dots: dots.map(({ id, p, x, y, fs }) => ({ id, p, x, y, fs })), links: open } };
 }
 const shown = e => (e.p === MAIN) === (page === MAIN); // liegt auf der gezeigten Fläche
 
@@ -257,7 +262,13 @@ function saveView() {
     mainAt = { x: (stage.clientWidth / 2 - view.x) / view.k, y: (stage.clientHeight / 2 - view.y) / view.k, k: view.k }; localStorage.setItem('mindmap:main:' + cur.id, JSON.stringify(mainAt));
   } catch {}
 }
+// Linien ohne beide Enden und freie Enden ohne Linie wegräumen
+function tidy() {
+  const ids = new Set(cur.els.map(e => e.id)); cur.links = cur.links.filter(l => ids.has(l.a) && ids.has(l.b)); const used = new Set(cur.links.flatMap(l => [l.a, l.b]));
+  cur.els = cur.els.filter(e => { if (!isDot(e) || used.has(e.id)) return true; nodes.get(e.id)?.remove(); nodes.delete(e.id); group.delete(e.id); return false; });
+}
 function commit() {
+  tidy();
   const now = snap(); if (now === last) return;
   undoS.push(last); if (undoS.length > 200) undoS.shift(); redoS = []; last = now; store();
 }
@@ -388,17 +399,19 @@ function draw() {
 }
 function addNode(e) {
   const n = mk('div', 'el ' + e.type + (e.p === MAIN ? ' free' : '')); n.dataset.id = e.id;
-  n.append(e.type === 'text' ? mk('div', 't', e.text) : mk('span', 'c', e.char), mk('div', 'grip'), ...(e.type === 'text' ? [mk('div', 'side')] : []));
+  if (!isDot(e)) n.append(e.type === 'text' ? mk('div', 't', e.text) : mk('span', 'c', e.char), mk('div', 'grip'), ...(e.type === 'text' ? [mk('div', 'side')] : []));
   nodes.set(e.id, n); world.append(n); style(e); return n;
 }
 function style(e) {
   const n = nodes.get(e.id), [x, y] = at(e); n.style.left = x + 'px'; n.style.top = y + 'px';
+  if (isDot(e)) return;
   if (e.type === 'emoji') n.style.fontSize = e.size + 'px';
   else { n.classList.toggle('oval', e.shape === 'oval'); n.style.fontSize = (e.fs || 17) + 'px'; n.style.borderWidth = Math.round(2 * weight(e)) + 'px'; n.classList.toggle('sized', !!e.w); n.style.width = e.w ? e.w + 'px' : ''; n.style.minHeight = e.h ? e.h + 'px' : ''; }
 }
 const box = e => { const n = nodes.get(e.id), [x, y] = at(e); return { x, y, type: e.type, shape: e.shape, mw: n.offsetWidth, mh: n.offsetHeight }; };
 // Punkt auf dem Rand von a in Richtung (dx,dy)
 function edge(a, dx, dy) {
+  if (isDot(a)) return [a.x, a.y];
   const { w, h } = dims(a), rx = w / 2 + 5, ry = h / 2 + 5; if (!dx && !dy) return [a.x, a.y];
   const t = a.shape === 'oval' || a.type === 'emoji' ? 1 / Math.hypot(dx / rx, dy / ry) : Math.min(dx ? rx / Math.abs(dx) : 1e9, dy ? ry / Math.abs(dy) : 1e9);
   return [a.x + dx * t, a.y + dy * t];
@@ -412,10 +425,27 @@ function wire(g, kind, [x1, y1, x2, y2], plain, f = 1) {
   if (!plain) g.append(sv('line', { class: 'hit', ...at }));
   g.append(sv('line', { class: 'w', ...at })); if (b) g.append(head(x2, y2, 1)); if (a) g.append(head(x1, y1, -1));
 }
+const linkOf = id => cur.links.find(l => l.id === id), dotsOf = l => [el(l.a), el(l.b)].filter(isDot);
+// Linie mit freiem Ende: lässt sich verschieben, kopieren und mit dem Lasso fangen
+const loose = id => { const l = id && linkOf(id); return l && dotsOf(l).length ? l : null; };
+const run = l => ends(box(el(l.a)), box(el(l.b)));
+const spotAt = (x, y) => ({ type: 'dot', x, y, fs: startSize(surface(x)).fs });
+function addDot(x, y) { const p = surface(x), s = spots.get(p), e = { ...spotAt(x, y), id: Store.id(), p, x: x - s.x, y: y - s.y }; cur.els.push(e); addNode(e); rehome(e); return e; }
+function connect(a, b, kind) { // zwischen zwei Elementen gibt es nur eine Linie
+  const old = cur.links.find(l => (l.a === a && l.b === b) || (l.a === b && l.b === a)); if (old) return Object.assign(old, { a, b, kind }); const l = { id: Store.id(), a, b, kind }; cur.links.push(l); return l;
+}
+// draft: Linie, die gerade gezogen wird, a und b sind Elemente oder Stellen; id ersetzt eine vorhandene
 function drawWires(draft) {
-  const bx = new Map(cur.els.map(e => [e.id, box(e)]));
-  wires.replaceChildren(...cur.links.filter(l => shown(el(l.a))).map(l => { const g = sv('g', { 'data-wire': l.id, class: sel === l.id ? 'sel' : '' }); wire(g, l.kind, ends(bx.get(l.a), bx.get(l.b)), false, linkWeight(el(l.a), el(l.b))); return g; }));
-  if (draft) { const a = bx.get(draft.a), b = draft.b ? bx.get(draft.b) : null, g = sv('g', { class: 'draft' }); wire(g, tool, b ? ends(a, b) : [...edge(a, draft.x - a.x, draft.y - a.y), draft.x, draft.y], true, linkWeight(el(draft.a), draft.b && el(draft.b))); wires.append(g); }
+  const bx = new Map(cur.els.map(e => [e.id, box(e)])), at = e => e.id ? bx.get(e.id) : e;
+  wires.replaceChildren(...cur.links.filter(l => l.id !== draft?.id && shown(el(l.a))).map(l => { const g = sv('g', { 'data-wire': l.id }); wire(g, l.kind, ends(bx.get(l.a), bx.get(l.b)), false, linkWeight(el(l.a), el(l.b))); return g; }));
+  if (draft) { const g = sv('g', { class: 'draft' }); wire(g, draft.kind, ends(at(draft.a), at(draft.b)), true, linkWeight(draft.a, draft.b)); wires.append(g); }
+  mark(group); drawKnobs(draft);
+}
+function mark(ids) { for (const g of wires.children) { const id = g.dataset.wire, l = id && linkOf(id); if (l) g.classList.toggle('sel', sel === id || dotsOf(l).some(e => ids.has(e.id))); } }
+function drawKnobs(draft) { // Griffe an den Enden der ausgewählten Linie
+  world.querySelectorAll('.knob').forEach(n => n.remove()); const l = !draft && sel && linkOf(sel); if (!l || !shown(el(l.a))) return;
+  const [x1, y1, x2, y2] = run(l), size = clamp(Math.hypot(x2 - x1, y2 - y1) * view.k / 2.5, 16, 40);
+  for (const [end, x, y] of [['a', x1, y1], ['b', x2, y2]]) { const n = mk('div', 'knob'); n.dataset.end = end; n.style.cssText = `left:${x}px;top:${y}px;width:${size}px;height:${size}px`; world.append(n); }
 }
 function place() {
   world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
@@ -451,7 +481,7 @@ function animate(to) {
   cancelAnimationFrame(glide); const from = view, t0 = performance.now(), D = calm.matches ? 1 : 260;
   (function f(t) { if (!cur) return; const q = clamp((t - t0) / D, 0, 1), e = 1 - (1 - q) ** 3; view = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, k: from.k + (to.k - from.k) * e }; place(); if (q < 1) glide = requestAnimationFrame(f); })(t0);
 }
-function flip(id) { hideCtx(); if (sel && el(sel)) select(null); if (id === MAIN || page === MAIN) { setTool(null); showPage(id); if (!calm.matches) world.animate({ opacity: [0, 1] }, 200); return; } const from = view; showPage(id); const to = view; view = from; animate(to); }
+function flip(id) { hideCtx(); if (sel) select(null); if (id === MAIN || page === MAIN) { setTool(null); showPage(id); if (!calm.matches) world.animate({ opacity: [0, 1] }, 200); return; } const from = view; showPage(id); const to = view; view = from; animate(to); }
 const beside = d => [MAIN, ...cur.pages.map(p => p.id)][cur.pages.findIndex(p => p.id === page) + 1 + d]; // Hauptseite steht ganz vorne
 
 function select(id) { if (id) setLasso(false); sel = id; nodes.forEach((n, k) => n.classList.toggle('sel', k === id)); drawWires(); drawBar(); }
@@ -462,13 +492,18 @@ function setLasso(on) {
   lasso = on; group.clear(); stage.classList.toggle('lassoing', on); $('lasso').setAttribute('aria-pressed', on); drawGroup();
 }
 function setGroup(ids) { if (!lasso) setLasso(true); group.clear(); ids.forEach(id => group.add(id)); drawGroup(); }
-function drawGroup() { nodes.forEach((n, id) => n.classList.toggle('grp', group.has(id))); drawBar(); }
+function drawGroup() { nodes.forEach((n, id) => n.classList.toggle('grp', group.has(id))); mark(group); drawBar(); }
 const members = () => [...group].map(el);
 $('lasso').onclick = () => setLasso(!lasso);
 function caught([x, y], [u, v]) { // alles, was das Rechteck berührt, wie auf dem Schreibtisch vom Mac
-  const l = Math.min(x, u), r = Math.max(x, u), t = Math.min(y, v), b = Math.max(y, v);
-  return cur.els.filter(shown).filter(e => { const o = box(e); return o.x + o.mw / 2 >= l && o.x - o.mw / 2 <= r && o.y + o.mh / 2 >= t && o.y - o.mh / 2 <= b; }).map(e => e.id);
+  const l = Math.min(x, u), r = Math.max(x, u), t = Math.min(y, v), b_ = Math.max(y, v);
+  const cuts = ([x1, y1, x2, y2]) => { // schneidet die Strecke das Rechteck?
+    let lo = 0, hi = 1; for (const [p, d, a, b] of [[x1, x2 - x1, l, r], [y1, y2 - y1, t, b_]]) { if (Math.abs(d) < 1e-6) { if (p < a || p > b) return false; continue; } const u = (a - p) / d, v = (b - p) / d; lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v)); } return lo <= hi;
+  };
+  const lines = cur.links.filter(l => loose(l.id) && shown(el(l.a)) && cuts(run(l))).flatMap(dotsOf).map(e => e.id);
+  return lines.concat(cur.els.filter(e => shown(e) && !isDot(e)).filter(e => { const o = box(e); return o.x + o.mw / 2 >= l && o.x - o.mw / 2 <= r && o.y + o.mh / 2 >= t && o.y - o.mh / 2 <= b_; }).map(e => e.id));
 }
+const count = () => members().filter(e => !isDot(e)).length + cur.links.filter(l => dotsOf(l).some(e => group.has(e.id))).length;
 // Gruppe als Ganzes auf ein Blatt setzen, Abstände bleiben; fit verkleinert, was nicht draufpasst
 function settleGroup(els, fit) {
   if (els[0].p === MAIN) return els.forEach(style);
@@ -491,11 +526,11 @@ function drawBar() {
   const e = sel && el(sel), l = sel && cur.links.find(x => x.id === sel);
   if (lasso && !group.size) bar.append(mk('p', '', 'Ein Rechteck über die Elemente ziehen'));
   else if (lasso) {
-    bar.append(mk('p', 'many', group.size + ' ausgewählt')); b('cut', 'Ausschneiden', () => copy(true)); b('copy', 'Kopieren', () => copy());
+    bar.append(mk('p', 'many', count() + ' ausgewählt')); b('cut', 'Ausschneiden', () => copy(true)); b('copy', 'Kopieren', () => copy());
     if (page !== MAIN) b('main', 'Auf die Hauptseite kopieren', () => { putBeside(members().map(e => { const [x, y] = at(e); return { ...measured(e), x, y }; })); toast('Auf die Hauptseite kopiert'); });
     b('del', 'Löschen', remove);
   }
-  else if (tool) bar.append(mk('p', '', cur.els.filter(shown).length < 2 ? 'Zum Verbinden brauchst du zwei Elemente.' : 'Von einem Element zum anderen ziehen'));
+  else if (tool) bar.append(mk('p', '', 'Zwischen Elementen oder frei auf der Fläche ziehen'));
   else if (e) {
     if (e.type === 'text') for (const [s, t] of [['rect', 'Eckiger Rahmen'], ['oval', 'Ovaler Rahmen']]) b(s, t, () => { e.shape = s; style(e); if (!editing) commit(); drawWires(); drawBar(); }, e.shape === s);
     if (!editing) { b('pen', 'Bearbeiten', () => edit(e.id)); b('copy', 'Duplizieren', () => { const c = { ...e, id: Store.id(), x: e.x + 30, y: e.y + 30 }; cur.els.push(c); addNode(c); rehome(c); commit(); select(c.id); }); }
@@ -503,12 +538,13 @@ function drawBar() {
   } else if (l) {
     for (const [k, t] of [['line', 'Strich'], ['arrow', 'Pfeil'], ['both', 'Beidseitiger Pfeil']]) b(k, t, () => { l.kind = k; commit(); drawWires(); drawBar(); }, l.kind === k);
     if (l.kind === 'arrow') b('flip', 'Richtung umkehren', () => { [l.a, l.b] = [l.b, l.a]; commit(); drawWires(); });
+    if (loose(l.id)) b('copy', 'Duplizieren', () => { const c = unhook(l); for (const e of c.els) { e.x += 30; e.y += 30; cur.els.push(e); addNode(e); } settleGroup(c.els); cur.links.push(...c.links); commit(); select(c.links[0].id); });
     b('del', 'Löschen', remove);
   }
   bar.hidden = !bar.childNodes.length; barSpot();
 }
 function barSpot() { // Leiste nach oben, wenn sie die Auswahl unten verdecken würde
-  const ns = (group.size ? [...group] : [sel]).map(id => nodes.get(id)).filter(Boolean), s = stage.getBoundingClientRect(), rs = ns.map(n => n.getBoundingClientRect());
+  const l = sel && linkOf(sel), ns = (group.size ? [...group] : l ? [l.a, l.b] : [sel]).map(id => nodes.get(id)).filter(Boolean), s = stage.getBoundingClientRect(), rs = ns.map(n => n.getBoundingClientRect());
   bar.classList.toggle('top', rs.length > 0 && Math.max(...rs.map(r => r.bottom)) > s.bottom - 84 && Math.min(...rs.map(r => r.top)) > s.top + 84);
 }
 bar.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); }); // Tastatur offen lassen
@@ -582,7 +618,8 @@ new ResizeObserver(refit).observe(stage); dlg.addEventListener('close', refit);
 vv?.addEventListener('resize', size); vv?.addEventListener('scroll', () => scrollTo(0, 0)); size();
 
 /* Zeiger auf der Fläche */
-const ptr = new Map(); let act = null, glide = 0, tap = { t: 0 }, write = null; const near = e => Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
+const ptr = new Map(); let act = null, glide = 0, tap = { t: 0 }, write = null; const inBox = (e, x, y) => { const b = box(e); return Math.abs(x - b.x) <= b.mw / 2 && Math.abs(y - b.y) <= b.mh / 2; };
+const near = e => Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
 stage.addEventListener('pointerdown', e => {
   if (e.button > 1 || e.target.closest('button')) return;
   if (editing && e.target.closest('.edit')) { // im Text setzt der Browser die Marke und markiert, daneben hier von Hand
@@ -593,10 +630,11 @@ stage.addEventListener('pointerdown', e => {
   cancelAnimationFrame(glide); ptr.set(e.pointerId, [e.clientX, e.clientY]); try { stage.setPointerCapture(e.pointerId); } catch {}
   if (ptr.size === 2) { cancelAct(); const [a, b] = [...ptr.values()]; act = { k: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z: view.k, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
   if (ptr.size > 2) return;
-  const n = e.target.closest('.el'), w = e.target.closest('[data-wire]'), x = n && el(n.dataset.id);
-  act = { k: e.button === 1 ? 'pan' : lasso ? (x && group.has(x.id) ? 'group' : 'lasso') : tool && x ? 'link' : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: w?.dataset.wire, on: !!x && sel === x.id, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
+  const n = e.target.closest('.el'), w = e.target.closest('[data-wire]'), knob = e.target.closest('.knob'), x = n && el(n.dataset.id);
+  act = { k: e.button === 1 ? 'pan' : lasso ? (x ? group.has(x.id) : w && dotsOf(linkOf(w.dataset.wire)).some(e => group.has(e.id))) ? 'group' : 'lasso' : tool ? 'link' : knob ? 'end' : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : loose(w?.dataset.wire) ? 'wire' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: knob ? sel : w?.dataset.wire, end: knob?.dataset.end, on: !!x && sel === x.id, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
   if (act.k === 'group') act.all = members().map(e => ({ e, x: e.x, y: e.y }));
-  if (act.k === 'lasso') act.from = toWorld(e.clientX, e.clientY);
+  if (act.k === 'wire') act.all = dotsOf(linkOf(act.w)).map(e => ({ e, x: e.x, y: e.y }));
+  if (act.k === 'lasso' || act.k === 'link') act.from = toWorld(e.clientX, e.clientY);
   if (act.k === 'size' || act.k === 'side') { const b = box(x); act.bw = b.mw; act.bh = b.mh; }
 });
 stage.addEventListener('pointermove', e => {
@@ -606,13 +644,13 @@ stage.addEventListener('pointermove', e => {
     view.x += m[0] - act.m[0]; view.y += m[1] - act.m[1]; act.m = m; zoomAt(m[0], m[1], act.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / act.d); return;
   }
   const dx = e.clientX - act.x, dy = e.clientY - act.y;
-  if (!act.moved) { if (Math.hypot(dx, dy) < act.slop) return; act.moved = true; if (act.k === 'pan') { const l = limits(); act.up = l.x[0] === l.x[1] && Math.abs(dy) > Math.abs(dx); } if (act.k === 'move' && sel !== act.e.id) select(act.e.id); }
+  if (!act.moved) { if (Math.hypot(dx, dy) < act.slop) return; act.moved = true; if (act.k === 'pan') { const l = limits(); act.up = l.x[0] === l.x[1] && Math.abs(dy) > Math.abs(dx); } if (act.k === 'move' && sel !== act.e.id) select(act.e.id); if (act.k === 'wire' && sel !== act.w) select(act.w); }
   const k = view.k, x = act.e;
-  if (act.k === 'group') { for (const m of act.all) { m.e.x = m.x + dx / k; m.e.y = m.y + dy / k; style(m.e); } drawWires(); return; }
+  if (act.k === 'group' || act.k === 'wire') { for (const m of act.all) { m.e.x = m.x + dx / k; m.e.y = m.y + dy / k; style(m.e); } drawWires(); return; }
   if (act.k === 'lasso') {
     if (!act.line) { act.line = sv('rect', { class: 'lasso', 'stroke-width': 1.5 / k }); wires.append(act.line); }
     const [x0, y0] = act.from, [x1, y1] = act.to = toWorld(e.clientX, e.clientY), at = { x: Math.min(x0, x1), y: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
-    for (const n in at) act.line.setAttribute(n, at[n]); const ids = new Set(caught(act.from, act.to)); nodes.forEach((n, id) => n.classList.toggle('grp', ids.has(id))); return;
+    for (const n in at) act.line.setAttribute(n, at[n]); const ids = new Set(caught(act.from, act.to)); nodes.forEach((n, id) => n.classList.toggle('grp', ids.has(id))); mark(ids); return;
   }
   if (act.k === 'pan') { const { x: ox, y: oy } = view, t = performance.now(), l = limits(), dt = Math.max(4, t - (act.t || t - 16));
     let x = act.up ? act.vx : act.vx + dx; const o = x > l.x[1] ? x - l.x[1] : x < l.x[0] ? x - l.x[0] : 0; if (o && !beside(o < 0 ? 1 : -1)) x -= o * .7; // am Rand zäh
@@ -623,13 +661,16 @@ stage.addEventListener('pointermove', e => {
     else scale(x, act.was, Math.max(.05, 1 + 2 * (dx * act.bw + dy * act.bh) / k / (act.bw ** 2 + act.bh ** 2)));
     style(x); drawWires();
   } else if (act.k === 'side') { x.w = Math.max(4.2 * (x.fs || 17), act.bw + 2 * dx / k); delete x.h; style(x); drawWires(); } else if (act.k === 'link') {
-    const t = target(e, x.id), [wx, wy] = toWorld(e.clientX, e.clientY); act.to = t;
-    nodes.forEach((n, id) => n.classList.toggle('aim', id === t || id === x.id)); drawWires({ a: x.id, b: t, x: wx, y: wy });
+    const t = target(e, x?.id); act.to = t; nodes.forEach((n, id) => n.classList.toggle('aim', id === t || id === x?.id));
+    drawWires({ kind: tool, a: x || spotAt(...act.from), b: t ? el(t) : spotAt(...toWorld(e.clientX, e.clientY)) });
+  } else if (act.k === 'end') {
+    const l = linkOf(act.w), o = act.end === 'a' ? 'b' : 'a', t = target(e, l[o]); act.to = t; nodes.forEach((n, id) => n.classList.toggle('aim', id === t));
+    drawWires({ id: l.id, kind: l.kind, [o]: el(l[o]), [act.end]: t ? el(t) : spotAt(...toWorld(e.clientX, e.clientY)) });
   }
 });
 function target(e, not) { // Treffer mit etwas Spielraum für Finger
   const p = 14; let best = null, bd = 1e9;
-  nodes.forEach((n, id) => { if (id === not || !shown(el(id))) return; const r = n.getBoundingClientRect(); if (e.clientX < r.left - p || e.clientX > r.right + p || e.clientY < r.top - p || e.clientY > r.bottom + p) return; const d = Math.hypot(e.clientX - (r.left + r.right) / 2, e.clientY - (r.top + r.bottom) / 2); if (d < bd) { bd = d; best = id; } });
+  nodes.forEach((n, id) => { if (id === not || !shown(el(id)) || isDot(el(id))) return; const r = n.getBoundingClientRect(); if (e.clientX < r.left - p || e.clientX > r.right + p || e.clientY < r.top - p || e.clientY > r.bottom + p) return; const d = Math.hypot(e.clientX - (r.left + r.right) / 2, e.clientY - (r.top + r.bottom) / 2); if (d < bd) { bd = d; best = id; } });
   return best;
 }
 function cancelAct() { if (act?.k === 'lasso') drawGroup(); if (act?.all) for (const m of act.all) { m.e.x = m.x; m.e.y = m.y; style(m.e); } else if (act?.was) { for (const k in act.e) if (!(k in act.was)) delete act.e[k]; Object.assign(act.e, act.was); style(act.e); } nodes.forEach(n => n.classList.remove('aim')); drawWires(); act = null; }
@@ -640,15 +681,19 @@ function up(e) {
   act = null;
   if (a.moved && a.k === 'lasso') { drawWires(); return setGroup(caught(a.from, a.to)); }
   if (a.moved && a.k === 'group') { settleGroup(members()); drawWires(); commit(); barSpot(); return; }
-  if (a.k === 'link') {
-    nodes.forEach(n => n.classList.remove('aim'));
-    if (a.moved && a.to) {
-      const old = cur.links.find(l => (l.a === a.e.id && l.b === a.to) || (l.a === a.to && l.b === a.e.id));
-      if (old) Object.assign(old, { a: a.e.id, b: a.to, kind: tool }); else cur.links.push({ id: Store.id(), a: a.e.id, b: a.to, kind: tool });
+  if (a.moved && a.k === 'wire') { settleGroup(a.all.map(m => m.e)); commit(); drawWires(); barSpot(); return; }
+  if (a.moved && (a.k === 'link' || a.k === 'end')) {
+    nodes.forEach(n => n.classList.remove('aim')); const [x, y] = toWorld(e.clientX, e.clientY), l = a.k === 'end' && linkOf(a.w), o = l ? el(l[a.end === 'a' ? 'b' : 'a']) : a.e;
+    // Zurück ins Ausgangselement gezogen oder nur gezuckt: nichts ändern
+    if (a.to || !(o && !isDot(o) && inBox(o, x, y)) && (l || Math.hypot(e.clientX - a.x, e.clientY - a.y) > 16)) {
+      const to = a.to || addDot(x, y).id;
+      if (l) { l[a.end] = to; cur.links = cur.links.filter(m => m === l || !((m.a === l.a && m.b === l.b) || (m.a === l.b && m.b === l.a))); }
+      else connect(a.e?.id || addDot(...a.from).id, to, tool);
       commit();
     }
-    drawWires(); return;
+    drawWires(); if (l) drawBar(); return;
   }
+  if (a.k === 'link' && a.e) return;
   if (a.moved) {
     if (a.k !== 'pan') { rehome(a.e); drawWires(); commit(); barSpot(); return; }
     const l = limits(), o = view.x > l.x[1] ? view.x - l.x[1] : view.x < l.x[0] ? view.x - l.x[0] : 0, W = stage.clientWidth;
@@ -662,8 +707,9 @@ function up(e) {
   if (a.k === 'size' || a.k === 'side') return;
   const id = a.e?.id || a.w || '', now = performance.now(), two = !tool && tap.id === id && now - tap.t < 380 && near(e);
   tap = two ? { t: 0 } : { t: now, id, x: e.clientX, y: e.clientY };
+  if (lasso && !a.e && loose(a.w)) { const ds = dotsOf(linkOf(a.w)), had = ds.some(e => group.has(e.id)); ds.forEach(e => had ? group.delete(e.id) : group.add(e.id)); return drawGroup(); }
   if (lasso && !(two && !a.e)) { if (!a.e) return setLasso(false); if (!group.delete(a.e.id)) group.add(a.e.id); return drawGroup(); }
-  if (two && !a.w) return menuAt(a.e?.id, e.clientX, e.clientY);
+  if (two && (!a.w || loose(a.w))) return menuAt(id, e.clientX, e.clientY);
   // Noch ein Klick auf den ausgewählten Block: genau dort weiterschreiben
   if (a.on && a.k === 'move' && a.e.type === 'text') {
     tap.wrote = id; const go = write = () => { if (write !== go) return; write = null; if (cur && sel === id) edit(id, [e.clientX, e.clientY]); };
@@ -677,17 +723,25 @@ stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel',
 stage.addEventListener('touchend', e => { if (write) { e.preventDefault(); write(); } }, { passive: false });
 stage.addEventListener('mousedown', e => { if (editing && e.target.closest('.edit') && !e.target.closest('.t')) e.preventDefault(); }); // sonst endet das Schreiben
 stage.addEventListener('contextmenu', e => { // Rechtsklick auf dem Mac
-  if (editing) return; e.preventDefault(); if (tool || e.target.closest('button,[data-wire]')) return; menuAt(e.target.closest('.el')?.dataset.id, e.clientX, e.clientY);
+  if (editing) return; e.preventDefault(); const w = e.target.closest('[data-wire]')?.dataset.wire; if (tool || e.target.closest('button') || (w && !loose(w))) return; menuAt(w || e.target.closest('.el')?.dataset.id, e.clientX, e.clientY);
 });
 
 /* Ausschneiden, Kopieren, Einsetzen */
 const CLIP = 'mindmap:clip', ctx = $('ctx'); let clip = null, mouse = null, pasteT;
 // els mit Lage auf der Fläche, links untereinander, outer: beim Ausschneiden gelöste Verbindungen nach außen
 const getClip = () => { if (!clip) try { const c = JSON.parse(localStorage.getItem(CLIP)); clip = c?.el ? { els: [c.el], links: [], outer: c.links, text: c.text, book: c.book } : c; } catch {} return clip; };
+// Abbild einer Linie mit zwei freien Enden, wo sie gerade verläuft
+function unhook(l) {
+  const [x1, y1, x2, y2] = run(l), { p } = dotsOf(l)[0], s = spots.get(p), fs = 17 * linkWeight(el(l.a), el(l.b)), dot = (x, y) => ({ id: Store.id(), p, type: 'dot', fs, x: x - s.x, y: y - s.y }), els = [dot(x1, y1), dot(x2, y2)];
+  return { els, links: [{ ...l, id: Store.id(), a: els[0].id, b: els[1].id }] };
+}
+const SIGN = { line: '—', arrow: '→', both: '↔' };
 function copy(cut) {
-  const es = group.size ? members() : sel && el(sel) ? [el(sel)] : []; if (!es.length) return false; const ids = new Set(es.map(e => e.id));
-  clip = structuredClone({ els: es.map(e => { const [x, y] = at(e); return { ...measured(e), x, y }; }), text: es.map(e => e.text ?? e.char).join('\n'), book: cur.id,
-    links: cur.links.filter(l => ids.has(l.a) && ids.has(l.b)), outer: cut ? cur.links.filter(l => ids.has(l.a) !== ids.has(l.b)) : [] });
+  const line = !group.size && loose(sel) && unhook(linkOf(sel)), es = line ? line.els : group.size ? members() : sel && el(sel) ? [el(sel)] : []; if (!es.length) return false;
+  if (cut) for (const l of cur.links) if (es.includes(el(l.a)) !== es.includes(el(l.b))) es.push(...dotsOf(l).filter(e => !es.includes(e))); // freie Enden gehen mit
+  const links = line ? line.links : cur.links, ids = new Set(es.map(e => e.id));
+  clip = structuredClone({ els: es.map(e => { const [x, y] = at(e); return { ...measured(e), x, y }; }), text: es.filter(e => !isDot(e)).map(e => e.text ?? e.char).join('\n') || SIGN[links.find(l => ids.has(l.a))?.kind] || '', book: cur.id,
+    links: links.filter(l => ids.has(l.a) && ids.has(l.b)), outer: cut ? cur.links.filter(l => ids.has(l.a) !== ids.has(l.b)) : [] });
   try { localStorage.setItem(CLIP, JSON.stringify(clip)); } catch {}
   navigator.clipboard?.writeText(clip.text).catch(() => {}); // damit es auch in anderen Apps geht
   if (cut) { remove(); setLasso(false); } else toast('Kopiert'); return true;
@@ -700,8 +754,9 @@ function paste(gx, gy, text) {
   if (text == null) cur.links.push(...c.links.map(l => ({ ...l, id: Store.id(), a: ids.get(l.a), b: ids.get(l.b) })));
   // Ausgeschnittenes behält auf derselben Seite seine Verbindungen
   if (text == null && c.book === cur.id) { for (const l of c.outer) { const o = ids.has(l.a) ? l.b : l.a; if (el(o)?.p === add[0].p) cur.links.push({ ...l, id: Store.id(), a: ids.get(l.a) || o, b: ids.get(l.b) || o }); } c.outer = []; try { localStorage.setItem(CLIP, JSON.stringify(c)); } catch {} }
-  commit(); drawWires(); if (add.length > 1) setGroup(add.map(e => e.id)); else select(add[0].id);
+  commit(); drawWires(); const l = lone(add); if (l) select(l.id); else if (add.length > 1) setGroup(add.map(e => e.id)); else select(add[0].id);
 }
+const lone = els => els.length === 2 && els.every(isDot) && cur.links.find(l => l.a === els[0].id || l.b === els[0].id); // nur eine freie Linie
 function pasteHere(text) { // Tastatur: beim Mauszeiger, sonst in die Mitte
   const r = stage.getBoundingClientRect(), m = mouse && mouse[0] > r.left && mouse[0] < r.right && mouse[1] > r.top && mouse[1] < r.bottom ? mouse : [r.left + r.width / 2, r.top + r.height * .4];
   paste(...toWorld(...m), text);
@@ -710,7 +765,7 @@ function menuAt(id, cx, cy) {
   finishEdit(); const many = id && group.has(id); if (!many) { setLasso(false); select(id || null); } const [gx, gy] = toWorld(cx, cy), b = (t, fn, off) => { const x = btn(t, () => { hideCtx(); fn(); }, ''); x.setAttribute('role', 'menuitem'); x.disabled = !!off; ctx.append(x); };
   ctx.replaceChildren();
   if (many) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Löschen', remove); }
-  else if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); b('Bearbeiten', () => edit(id)); }
+  else if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); if (el(id)) b('Bearbeiten', () => edit(id)); }
   else { b('Einsetzen', () => paste(gx, gy), !getClip()); b('Neuer Text', () => create('rect', gx, gy)); }
   ctx.hidden = false; const r = stage.getBoundingClientRect(), w = ctx.offsetWidth, h = ctx.offsetHeight, y = cy - r.top;
   ctx.style.left = clamp(cx - r.left - w / 2, 6, Math.max(6, r.width - w - 6)) + 'px'; ctx.style.top = (y - h - 18 > 6 ? y - h - 18 : y + 24) + 'px';
@@ -753,7 +808,7 @@ function putIn(els, x, y) { // Gruppe mittig auf x/y, Verbindungen untereinander
   finishEdit(); setTool(null); const r = around(els), ids = new Map(els.map(e => [e.id, Store.id()]));
   const add = els.map(e => ({ ...structuredClone(e), id: ids.get(e.id), p: MAIN, x: e.x - r.x - r.w / 2 + x, y: e.y - r.y - r.h / 2 + y }));
   cur.links.push(...cur.links.filter(l => ids.has(l.a) && ids.has(l.b)).map(l => ({ ...l, id: Store.id(), a: ids.get(l.a), b: ids.get(l.b) })));
-  cur.els.push(...add); add.forEach(addNode); commit(); select(add.length === 1 ? add[0].id : null);
+  cur.els.push(...add); add.forEach(addNode); commit(); select(add.length === 1 ? add[0].id : lone(add)?.id || null);
 }
 function putBeside(els) { // ganze Seite angetippt: rechts neben das Vorhandene
   const old = cur.els.filter(e => e.p === MAIN); if (!old.length) putIn(els, 0, 0);
@@ -761,15 +816,15 @@ function putBeside(els) { // ganze Seite angetippt: rechts neben das Vorhandene
   showPage(MAIN, true);
 }
 // Einzeln angetippt: nebeneinander in Reihen, wo im sichtbaren Bereich Platz ist
-function putNext(e) {
-  const r = stage.getBoundingClientRect(), pad = 24, [L, T] = toWorld(r.left + 24, r.top + 24), [R, B] = toWorld(r.right - 24, r.bottom - 84), { w, h } = dims(e), row = Math.max(h, 100);
+function putNext(els) {
+  const r = stage.getBoundingClientRect(), pad = 24, [L, T] = toWorld(r.left + 24, r.top + 24), [R, B] = toWorld(r.right - 24, r.bottom - 84), { w, h } = around(els), row = Math.max(h, 100);
   const old = cur.els.filter(x => x.p === MAIN).map(box); let x = L + w / 2, y = T + row / 2, low = 0;
   for (let n = 0; n < 5000; n++) {
     const hit = old.find(o => Math.abs(o.x - x) < (o.mw + w) / 2 + pad && Math.abs(o.y - y) < (o.mh + h) / 2 + pad); if (!hit) break;
     low = low ? Math.min(low, hit.y + hit.mh / 2) : hit.y + hit.mh / 2; x = hit.x + hit.mw / 2 + pad + w / 2 + .5;
     if (x + w / 2 > R) { x = L + w / 2; y = Math.max(y + 10, low + pad + row / 2); low = 0; }
   }
-  putIn([e], x, y); if (y + h / 2 > B) showPage(MAIN, true);
+  putIn(els, x, y); if (y + h / 2 > B) showPage(MAIN, true);
 }
 const measured = e => { const n = nodes.get(e.id); return n ? { ...e, mw: n.offsetWidth, mh: n.offsetHeight } : e; };
 function showTray(on) { tray.hidden = !on; if (on) drawTray(); }
@@ -782,7 +837,9 @@ function drawTray() {
   $('chips').replaceChildren(...groups.map(([i, p, els]) => {
     const P = extent(p, els), g = mk('section'), row = mk('div', 'chiprow'), all = mk('button', 'chip whole');
     all.append(paint(sv('svg', { viewBox: `${P.x} 0 ${P.w} ${P.h}` }), els, cur.links), mk('span', '', titleOf(p, i))); all.title = 'Ganze Seite einfügen'; pull(all, els, () => putBeside(els)); g.append(all, row);
-    for (const e of els) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); pull(c, [e], () => putNext(e)); row.append(c); }
+    for (const e of els.filter(e => !isDot(e))) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); pull(c, [e], () => putNext([e])); row.append(c); }
+    for (const l of cur.links) { const ds = els.filter(e => isDot(e) && (e.id === l.a || e.id === l.b)); if (ds.length < 2) continue;
+      const c = mk('button', 'chip line'), r = around(ds), m = Math.max(r.w, r.h, 60) * .12 + 12; c.setAttribute('aria-label', 'Freie Linie einfügen'); c.append(paint(sv('svg', { viewBox: `${r.x - m} ${r.y - m} ${r.w + 2 * m} ${r.h + 2 * m}` }), ds, [l])); pull(c, ds, () => putNext(ds)); row.append(c); }
     return g;
   }));
   if (!groups.length) $('chips').append(mk('p', '', 'Auf den Seiten liegt noch nichts.'));

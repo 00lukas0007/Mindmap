@@ -1,8 +1,10 @@
 'use strict';
 /* Speicher. Jeder Ordner und jedes Notizbuch ist ein eigenes Dokument:
-   {id, kind:'folder'|'book', name, parent, updated, deleted?, pin?, pages?, els?, links?, main?}
+   {id, kind:'folder'|'book', name, parent, updated, deleted?, pin?, pages?, els?, links?, main?, free?}
    pages: [{id, land, ext?, name?}], els liegen mit p auf einer Seite, x/y zählen ab deren linker oberer Ecke.
    main: {els, links} ist die Hauptseite ohne Rand, ihre Elemente tragen p = MAIN.
+   free: {dots, links} sind Linien mit mindestens einem freien Ende. Ein dot ist so ein Ende: {id, p, x, y, fs}.
+   Sie liegen getrennt, weil ältere Versionen links ohne zwei Elemente wegwerfen.
    Die App kennt nur Store. sync.js hängt sich mit onSave, raw und merge ein
    und lässt sich so gegen einen anderen Dienst tauschen.
    Bei zwei Fassungen gewinnt die neuere (updated); Gelöschtes bleibt als Marke erhalten.
@@ -32,6 +34,14 @@ const Store = (() => {
       .map(l => ({ id: l.id, a: l.a, b: l.b, kind: ['line', 'arrow', 'both'].includes(l.kind) ? l.kind : 'line' }));
   }
 
+  function cleanFree(f, o) {
+    const on = new Map([...o.els.map(e => [e.id, false]), ...o.main.els.map(e => [e.id, true])]), pages = new Set(o.pages.map(p => p.id));
+    const dots = (Array.isArray(f?.dots) ? f.dots : []).filter(d => d && okId(d.id) && !on.has(d.id) && (d.p === MAIN || pages.has(d.p))).map(d => ({ id: d.id, p: d.p, x: num(d.x), y: num(d.y), fs: Math.min(200, Math.max(8, num(d.fs) || 17)) }));
+    const free = new Set(dots.map(d => d.id)); dots.forEach(d => on.set(d.id, d.p === MAIN));
+    const links = cleanLinks(f?.links, [...on.keys()].map(id => ({ id }))).filter(l => (free.has(l.a) || free.has(l.b)) && on.get(l.a) === on.get(l.b));
+    const used = new Set(links.flatMap(l => [l.a, l.b])); return { dots: dots.filter(d => used.has(d.id)), links };
+  }
+
   // Fremde Daten (Sicherung, Sync) nie ungeprüft übernehmen
   function clean(d) {
     if (!d || !okId(d.id) || !['folder', 'book', 'board'].includes(d.kind)) return null;
@@ -47,6 +57,7 @@ const Store = (() => {
       o.links = cleanLinks(d.links, o.els);
       const ids = new Set(o.els.map(e => e.id)), els = cleanEls(d.main?.els, () => MAIN).filter(e => !ids.has(e.id));
       o.main = { els, links: cleanLinks(d.main?.links, els) };
+      o.free = cleanFree(d.free, o);
     }
     return o;
   }
@@ -62,16 +73,18 @@ const Store = (() => {
   }
   function merge(raw, keep = true) {
     const d = clean(raw), old = d && docs.get(d.id);
-    // Ältere Versionen kennen pin nicht und lassen es weg: eigenes behalten und neu verteilen
-    const unpinned = old?.pin && raw.pin === undefined;
-    if (unpinned && old.updated === d.updated) { old.updated++; persist(old); }
+    // Ältere Versionen kennen pin und free nicht und lassen sie weg: eigene behalten und neu verteilen
+    const known = d && old && d.parent !== GONE, unpinned = known && old.pin && raw.pin === undefined, unfree = known && d.kind === 'book' && old.free?.links.length > 0 && raw.free === undefined;
+    if ((unpinned || unfree) && old.updated === d.updated) { old.updated++; persist(old); }
     if (!d || (old && old.updated >= d.updated)) return false;
-    if (unpinned) { d.pin = true; d.updated++; }
+    if (unpinned) d.pin = true;
+    if (unpinned || unfree) d.updated++;
     // Eine App-Fassung ohne Hauptseite hat sie beim Speichern weggelassen: eigene behalten und neu verteilen
     const lost = d.kind === 'book' && !raw.main && old?.main?.els.length;
     if (lost) { d.main = old.main; d.updated++; }
+    if (unfree) d.free = cleanFree(old.free, d);
     docs.set(d.id, d);
-    if (keep || lost || unpinned) persist(d);
+    if (keep || lost || unpinned || unfree) persist(d);
     subs.forEach(f => f(d));
     return true;
   }
@@ -94,7 +107,7 @@ const Store = (() => {
     all: () => [...docs.values()].filter(d => !d.deleted),
     trash: () => [...docs.values()].filter(d => d.deleted && d.parent !== GONE),
     save(d) {
-      if (d.kind === 'book') d.main ||= { els: [], links: [] }; // neue Notizbücher haben noch keine Hauptseite
+      if (d.kind === 'book') { d.main ||= { els: [], links: [] }; d.free ||= { dots: [], links: [] }; } // fehlt neuen Notizbüchern noch
       d.updated = Math.max(Date.now(), (docs.get(d.id)?.updated || 0) + 1);
       docs.set(d.id, d); persist(d); saved();
     },

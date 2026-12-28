@@ -11,8 +11,8 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png?v=11">
-<link rel="icon" type="image/png" href="icon-180.png?v=11">
+<link rel="apple-touch-icon" href="icon-180.png?v=12">
+<link rel="icon" type="image/png" href="icon-180.png?v=12">
 <style>
 /* Schwarz-weiß, hell und dunkel */
 :root{color-scheme:light dark;
@@ -161,6 +161,10 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #wires .hit{stroke:transparent;stroke-width:26;pointer-events:stroke;cursor:pointer}
 #wires .sel .w{stroke:var(--acc);stroke-width:calc(3px*var(--f,1))}#wires .sel .hd{fill:var(--acc)}
 #wires .draft{opacity:.6}
+.el.dot{width:0;height:0;outline:0!important;pointer-events:none}
+.knob{position:absolute;z-index:2;display:grid;place-items:center;cursor:grab;transform:translate(-50%,-50%) scale(calc(1/var(--k,1)))}
+.knob::after{content:"";width:14px;height:14px;box-sizing:border-box;border-radius:50%;background:var(--bg);border:3px solid var(--acc)}
+.chip.line{border:0;padding:4px}.chip.line svg{display:block;width:72px;height:44px;overflow:visible}svg#ghost{overflow:visible}
 .el{position:absolute;transform:translate(-50%,-50%);cursor:move}
 .linking .el{cursor:crosshair}
 .text{width:max-content;font-size:17px;max-width:15.3em;min-width:4.2em;min-height:2.8em;display:grid;place-items:center;background:var(--card);border:2px solid var(--ink);border-radius:.6em;padding:.6em .95em}
@@ -311,8 +315,8 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 15V6a2 2 0 0 1 2-2h9"/></symbol>
 </svg>
 
-<script src="store.js?v=11"></script>
-<script src="sync.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="store.js?v=12"></script>
+<script src="sync.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
