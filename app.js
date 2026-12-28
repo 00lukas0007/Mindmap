@@ -260,6 +260,12 @@ function drawTabs() {
   };
   const was = t.scrollLeft; t.replaceChildren(); tab(MAIN, 'Hauptseite'); cur.pages.forEach((p, i) => tab(p.id, `Seite ${i + 1}`)); t.scrollLeft = was;
 }
+// Reiter ausblenden, die Wahl gilt für alle Notizbücher auf diesem Gerät
+function showTabs(on) {
+  $('tabs').hidden = !on; const b = $('tabsOn'), t = on ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden'; b.setAttribute('aria-expanded', on); b.setAttribute('aria-label', t); b.title = t;
+  b.replaceChildren(icon(on ? 'fold' : 'unfold')); if (cur) { drawTabs(); bound(); place(); }
+}
+$('tabsOn').onclick = () => { const on = $('tabs').hidden; finishEdit(); showTabs(on); try { localStorage.setItem('mindmap:tabs', on ? '1' : '0'); } catch {} };
 /* Alle Seiten auf einen Blick */
 function showOver(on) { $('over').hidden = !on; board.classList.toggle('overview', on); $('overview').setAttribute('aria-pressed', on); if (cur) drawTabs(); if (on) { finishEdit(); setTool(null); select(null); drawOver(); $('over').querySelector('.now')?.scrollIntoView({ block: 'nearest' }); } }
 function drawOver() {
@@ -371,14 +377,9 @@ function setGroup(ids) { if (!lasso) setLasso(true); group.clear(); ids.forEach(
 function drawGroup() { nodes.forEach((n, id) => n.classList.toggle('grp', group.has(id))); drawBar(); }
 const members = () => [...group].map(el);
 $('lasso').onclick = () => setLasso(!lasso);
-const probe = document.createElement('canvas').getContext('2d');
-function caught(pts) { // liegt mindestens die Hälfte der Form in der gezogenen Linie?
-  const path = new Path2D('M' + pts.map(p => p.join(' ')).join('L') + 'Z');
-  return cur.els.filter(shown).filter(e => {
-    const b = box(e); let all = 0, hit = 0;
-    for (let i = -4; i < 5; i++) for (let j = -4; j < 5; j++) { const u = i / 9, v = j / 9; if (b.shape === 'oval' && u * u + v * v > .25) continue; all++; if (probe.isPointInPath(path, b.x + u * b.mw, b.y + v * b.mh)) hit++; }
-    return hit * 2 >= all;
-  }).map(e => e.id);
+function caught([x, y], [u, v]) { // alles, was das Rechteck berührt, wie auf dem Schreibtisch vom Mac
+  const l = Math.min(x, u), r = Math.max(x, u), t = Math.min(y, v), b = Math.max(y, v);
+  return cur.els.filter(shown).filter(e => { const o = box(e); return o.x + o.mw / 2 >= l && o.x - o.mw / 2 <= r && o.y + o.mh / 2 >= t && o.y - o.mh / 2 <= b; }).map(e => e.id);
 }
 // Gruppe als Ganzes auf ein Blatt setzen, Abstände bleiben; fit verkleinert, was nicht draufpasst
 function settleGroup(els, fit) {
@@ -400,7 +401,7 @@ function setTool(t) {
 function drawBar() {
   bar.replaceChildren(); const b = (ic, label, fn, on) => { const x = mk('button', 'icon'); x.setAttribute('aria-label', label); x.title = label; if (on != null) x.setAttribute('aria-pressed', on); x.append(icon(ic)); x.onclick = fn; bar.append(x); };
   const e = sel && el(sel), l = sel && cur.links.find(x => x.id === sel);
-  if (lasso && !group.size) bar.append(mk('p', '', 'Eine Linie um die Elemente ziehen'));
+  if (lasso && !group.size) bar.append(mk('p', '', 'Ein Rechteck über die Elemente ziehen'));
   else if (lasso) {
     bar.append(mk('p', 'many', group.size + ' ausgewählt')); b('cut', 'Ausschneiden', () => copy(true)); b('copy', 'Kopieren', () => copy());
     if (page !== MAIN) b('main', 'Auf die Hauptseite kopieren', () => { putBeside(members().map(e => { const [x, y] = at(e); return { ...measured(e), x, y }; })); toast('Auf die Hauptseite kopiert'); });
@@ -488,7 +489,7 @@ stage.addEventListener('pointerdown', e => {
   const n = e.target.closest('.el'), w = e.target.closest('[data-wire]'), x = n && el(n.dataset.id);
   act = { k: e.button === 1 ? 'pan' : lasso ? (x && group.has(x.id) ? 'group' : 'lasso') : tool && x ? 'link' : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: w?.dataset.wire, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
   if (act.k === 'group') act.all = members().map(e => ({ e, x: e.x, y: e.y }));
-  if (act.k === 'lasso') act.pts = [toWorld(e.clientX, e.clientY)];
+  if (act.k === 'lasso') act.from = toWorld(e.clientX, e.clientY);
   if (act.k === 'size' || act.k === 'side') { const b = box(x); act.bw = b.mw; act.bh = b.mh; }
 });
 stage.addEventListener('pointermove', e => {
@@ -502,8 +503,9 @@ stage.addEventListener('pointermove', e => {
   const k = view.k, x = act.e;
   if (act.k === 'group') { for (const m of act.all) { m.e.x = m.x + dx / k; m.e.y = m.y + dy / k; style(m.e); } drawWires(); return; }
   if (act.k === 'lasso') {
-    if (!act.line) { act.line = sv('path', { class: 'lasso', 'stroke-width': 2 / k, 'stroke-dasharray': `${6 / k} ${5 / k}` }); wires.append(act.line); }
-    act.pts.push(toWorld(e.clientX, e.clientY)); act.line.setAttribute('d', 'M' + act.pts.map(p => p.join(' ')).join('L') + 'Z'); return;
+    if (!act.line) { act.line = sv('rect', { class: 'lasso', 'stroke-width': 1.5 / k }); wires.append(act.line); }
+    const [x0, y0] = act.from, [x1, y1] = act.to = toWorld(e.clientX, e.clientY), at = { x: Math.min(x0, x1), y: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
+    for (const n in at) act.line.setAttribute(n, at[n]); const ids = new Set(caught(act.from, act.to)); nodes.forEach((n, id) => n.classList.toggle('grp', ids.has(id))); return;
   }
   if (act.k === 'pan') { const { x: ox, y: oy } = view, t = performance.now(), l = limits(), dt = Math.max(4, t - (act.t || t - 16));
     let x = act.up ? act.vx : act.vx + dx; const o = x > l.x[1] ? x - l.x[1] : x < l.x[0] ? x - l.x[0] : 0; if (o && !beside(o < 0 ? 1 : -1)) x -= o * .7; // am Rand zäh
@@ -523,13 +525,13 @@ function target(e, not) { // Treffer mit etwas Spielraum für Finger
   nodes.forEach((n, id) => { if (id === not || !shown(el(id))) return; const r = n.getBoundingClientRect(); if (e.clientX < r.left - p || e.clientX > r.right + p || e.clientY < r.top - p || e.clientY > r.bottom + p) return; const d = Math.hypot(e.clientX - (r.left + r.right) / 2, e.clientY - (r.top + r.bottom) / 2); if (d < bd) { bd = d; best = id; } });
   return best;
 }
-function cancelAct() { if (act?.all) for (const m of act.all) { m.e.x = m.x; m.e.y = m.y; style(m.e); } else if (act?.was) { for (const k in act.e) if (!(k in act.was)) delete act.e[k]; Object.assign(act.e, act.was); style(act.e); } nodes.forEach(n => n.classList.remove('aim')); drawWires(); act = null; }
+function cancelAct() { if (act?.k === 'lasso') drawGroup(); if (act?.all) for (const m of act.all) { m.e.x = m.x; m.e.y = m.y; style(m.e); } else if (act?.was) { for (const k in act.e) if (!(k in act.was)) delete act.e[k]; Object.assign(act.e, act.was); style(act.e); } nodes.forEach(n => n.classList.remove('aim')); drawWires(); act = null; }
 function up(e) {
   if (!ptr.delete(e.pointerId) || !act) return; const a = act; setTimeout(settle);
   if (a.k === 'pinch') { act = null; const r = [...ptr.values()][0]; if (r) act = { k: 'pan', x: r[0], y: r[1], vx: view.x, vy: view.y, moved: true, slop: 0 }; else saveView(); return; }
   if (e.type === 'pointercancel') return cancelAct();
   act = null;
-  if (a.moved && a.k === 'lasso') { drawWires(); return setGroup(caught(a.pts)); }
+  if (a.moved && a.k === 'lasso') { drawWires(); return setGroup(caught(a.from, a.to)); }
   if (a.moved && a.k === 'group') { settleGroup(members()); drawWires(); commit(); return; }
   if (a.k === 'link') {
     nodes.forEach(n => n.classList.remove('aim'));
@@ -739,6 +741,7 @@ if (Store.empty()) {
     els: [t('a', 'p1', 'Der kleine Prinz', 'oval', 390, 270), t('b', 'p1', 'Die Rose: Verantwortung für das, was man liebt', 'rect', 190, 440), t('c', 'p1', 'Der Fuchs: zähmen heißt, sich vertraut machen', 'rect', 600, 120), { id: 'd', p: 'p1', type: 'emoji', char: '🌹', size: 72, x: 170, y: 130 }, t('e', 'p1', 'Man sieht nur mit dem Herzen gut', 'oval', 610, 420),
       t('f', 'p2', 'Was nehme ich mit?', 'oval', 220, 280), t('g', 'p2', 'Mir mehr Zeit für Freunde nehmen', 'rect', 560, 280)] });
 }
+{ let on = true; try { on = localStorage.getItem('mindmap:tabs') !== '0'; } catch {} showTabs(on); }
 route(); drawSync(); Sync.run();
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
