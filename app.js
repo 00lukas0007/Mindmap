@@ -163,18 +163,20 @@ function removeItems(ds) {
 }
 // Auf einen Ordner oder den Pfad ziehen: mit der Maus sofort, mit dem Finger nach kurzem Halten.
 // Halten und loslassen ohne zu ziehen öffnet das Menü. Beim Auswählen gehen alle Ausgewählten mit, wie beim Lasso.
+// Solange gezogen wird, liegt unten der Papierkorb. Er nimmt erst etwas an, wenn der Zeiger einmal außerhalb war,
+// sonst landete Unterstes beim Loslassen aus Versehen darin.
 let justDragged = false, lifted = false, byTouch = false;
 function dragItem(e, d, node) {
   byTouch = e.pointerType !== 'mouse'; if (e.button || !e.isPrimary || lifted) return;
-  const id = e.pointerId, sx = e.clientX, sy = e.clientY, touch = byTouch; let x = sx, y = sy, g = null, over = null, hold = 0, roll = 0, ds = [d];
-  const fits = t => { const p = t.dataset.into; return ds.some(d => (Store.get(d.parent) ? d.parent : '') !== p) && !ds.some(d => p && inside(p, d.id)); };
-  const aim = () => { const t = document.elementFromPoint(x, y)?.closest('[data-into]'); over?.classList.remove('drop'); over = t && fits(t) ? t : null; over?.classList.add('drop'); g.lastChild.textContent = over ? '→ ' + (Store.get(over.dataset.into)?.name || 'Mindmap') : ''; };
+  const id = e.pointerId, sx = e.clientX, sy = e.clientY, touch = byTouch; let x = sx, y = sy, g = null, over = null, hold = 0, roll = 0, ds = [d], armed = false; const can = $('dropBin');
+  const fits = t => { if (t === can) return armed; const p = t.dataset.into; return ds.some(d => (Store.get(d.parent) ? d.parent : '') !== p) && !ds.some(d => p && inside(p, d.id)); };
+  const aim = () => { if (y < can.getBoundingClientRect().top) armed = true; const t = document.elementFromPoint(x, y)?.closest('[data-into],#dropBin'); over?.classList.remove('drop'); over = t && fits(t) ? t : null; over?.classList.add('drop'); g.lastChild.textContent = over === can ? '→ Papierkorb' : over ? '→ ' + (Store.get(over.dataset.into)?.name || 'Mindmap') : ''; };
   const drag = () => {
     if (picked) ds = [...new Set([...picked, d.id])].map(Store.get).filter(Boolean);
     g = mk('div', 'item'); g.id = 'ghost'; g.append(mk('span', '', ds.length > 1 ? ds.length + ' Objekte' : d.name), mk('b')); document.body.append(g);
     for (const n of list.children) n.classList.toggle('dragging', ds.some(d => d.id === n.dataset.item));
-    document.querySelectorAll('#finder [data-into]').forEach(t => t.classList.toggle('can', fits(t)));
-    roll = setInterval(() => { const r = list.getBoundingClientRect(), v = y > r.bottom - 60 ? 8 : y < r.top + 40 && y > r.top - 10 ? -8 : 0; if (v) { list.scrollTop += v; aim(); } }, 16);
+    can.hidden = false; document.querySelectorAll('#finder [data-into]').forEach(t => t.classList.toggle('can', fits(t)));
+    roll = setInterval(() => { const r = list.getBoundingClientRect(), low = can.getBoundingClientRect().top, v = y > low - 60 && y < low ? 8 : y < r.top + 40 && y > r.top - 10 ? -8 : 0; if (v) { list.scrollTop += v; aim(); } }, 16);
   };
   const mv = ev => {
     if (ev.pointerId !== id) return; x = ev.clientX; y = ev.clientY; const far = Math.hypot(x - sx, y - sy);
@@ -184,11 +186,11 @@ function dragItem(e, d, node) {
   };
   const end = () => {
     clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', stop);
-    g?.remove(); node.classList.remove('held'); document.querySelectorAll('.dragging').forEach(n => n.classList.remove('dragging')); over?.classList.remove('drop'); document.querySelectorAll('.can').forEach(t => t.classList.remove('can'));
+    can.hidden = true; g?.remove(); node.classList.remove('held'); document.querySelectorAll('.dragging').forEach(n => n.classList.remove('dragging')); over?.classList.remove('drop'); document.querySelectorAll('.can').forEach(t => t.classList.remove('can'));
     if (lifted) { justDragged = true; setTimeout(() => justDragged = lifted = false, touch ? 60 : 0); }
   };
   const stop = ev => { if (ev.pointerId === id) end(); };
-  const up = ev => { if (ev.pointerId !== id) return; const was = lifted, to = over; end(); if (to) moveTo(ds, to.dataset.into); else if (was && !g && !picked) itemMenu(d); };
+  const up = ev => { if (ev.pointerId !== id) return; const was = lifted, to = over; end(); if (to === can) removeItems(ds); else if (to) moveTo(ds, to.dataset.into); else if (was && !g && !picked) itemMenu(d); };
   if (touch) hold = setTimeout(() => { lifted = true; node.classList.add('held'); }, 420);
   addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', stop);
 }

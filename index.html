@@ -11,8 +11,8 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png?v=9">
-<link rel="icon" type="image/png" href="icon-180.png?v=9">
+<link rel="apple-touch-icon" href="icon-180.png?v=10">
+<link rel="icon" type="image/png" href="icon-180.png?v=10">
 <style>
 /* Schwarz-weiß, hell und dunkel */
 :root{color-scheme:light dark;
@@ -61,6 +61,8 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #pick[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .bin #q,.bin #newFolder,.bin #newBoard{display:none}.bin .acts{justify-content:flex-end}
 .toBin{grid-column:1/-1;justify-self:start;display:flex;align-items:center;gap:8px;padding:0 12px 0 8px;color:var(--soft)}
+#dropBin{position:absolute;inset:auto 0 0;z-index:8;display:flex;align-items:center;justify-content:center;gap:8px;height:calc(76px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg);border-top:2px dashed var(--soft)}
+#dropBin.drop{background:var(--ink)!important;color:var(--bg);outline:0;border-top:2px solid var(--ink);font-weight:650}
 #picked{display:flex;align-items:center;gap:2px;padding:6px max(12px,3vw) calc(6px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);background:var(--bg)}#picked[hidden]{display:none}
 #picked span{flex:1;font-size:15px}#picked button{display:grid;justify-items:center;padding:4px 8px;min-width:64px;font-size:13px}#picked b{font-weight:400}
 .item .more{position:absolute;right:2px;bottom:6px;color:var(--soft)}
@@ -192,7 +194,7 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .seg button{border:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:8px}
 .seg [aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
-#ghost{position:fixed;z-index:9;pointer-events:none;transform:translate(-50%,-50%);left:0;top:0;opacity:.85}
+#ghost{position:fixed;z-index:9;pointer-events:none;transform:translate(-50%,-50%);left:0;top:0;opacity:1}
 #ghost span,#ghost b{display:block;overflow:hidden;text-overflow:ellipsis}#ghost b{font-size:14px}
 #ghost.item{width:170px;padding:8px 14px;background:var(--card);border:1px solid var(--acc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -229,6 +231,7 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
   </header>
   <div id="list"></div>
   <div id="picked" role="toolbar" aria-label="Auswahl" hidden></div>
+  <div id="dropBin" hidden><svg class="ic"><use href="#i-del"/></svg>Papierkorb</div>
 </main>
 
 <main class="view" id="board" hidden>
@@ -308,8 +311,8 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 15V6a2 2 0 0 1 2-2h9"/></symbol>
 </svg>
 
-<script src="store.js?v=9"></script>
-<script src="sync.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="store.js?v=10"></script>
+<script src="sync.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
