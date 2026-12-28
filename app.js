@@ -224,7 +224,7 @@ function drawPages() {
     const l = mk('button', 'longer'); l.setAttribute('aria-label', `Seite ${i + 1} verlängern`); l.title = 'Seite verlängern'; l.append(icon('plus')); l.style.cssText = `left:${s.x + s.w / 2}px;top:${s.h}px;margin-top:12px`; l.onclick = () => resize(p.id, 1);
     h.append(mk('span', '', `Seite ${i + 1}`), m); f.append(n, h, l);
   });
-  world.prepend(f); if (!$('over').hidden) drawOver();
+  world.prepend(f); drawTabs(); if (!$('over').hidden) drawOver();
 }
 const at = e => { const s = spots.get(e.p); return [s.x + e.x, s.y + e.y]; };
 function pageAt(x) { let best = null, bd = 1e9; spots.forEach((s, id) => { if (id === MAIN) return; const d = Math.max(s.x - x, x - s.x - s.w, 0); if (d < bd) { bd = d; best = id; } }); return best; }
@@ -251,8 +251,17 @@ function resize(id, d) {
   finishEdit(); const p = cur.pages.find(x => x.id === id), h = Paper(p).h; p.ext = clamp((p.ext || 0) + d, 0, 80); commit(); draw();
   if (id === page) { view.y -= (Paper(p).h - h) * view.k; bound(); place(); } // das Plus bleibt unter dem Finger
 }
+/* Reiter: Hauptseite und alle Seiten */
+function drawTabs() {
+  const t = $('tablist'), over = !$('over').hidden, tab = (id, name) => {
+    const b = mk('button', '', name), on = id === page && !over; if (id === MAIN) b.prepend(icon('main')); if (on) b.setAttribute('aria-current', 'page');
+    b.onclick = () => { finishEdit(); if (!$('over').hidden) { showOver(false); showPage(id); } else if (id !== page) flip(id); }; t.append(b);
+    if (on) requestAnimationFrame(() => { const l = b.offsetLeft - t.offsetLeft; if (l < t.scrollLeft + 20 || l + b.offsetWidth > t.scrollLeft + t.clientWidth - 20) t.scrollLeft = l - 40; });
+  };
+  const was = t.scrollLeft; t.replaceChildren(); tab(MAIN, 'Hauptseite'); cur.pages.forEach((p, i) => tab(p.id, `Seite ${i + 1}`)); t.scrollLeft = was;
+}
 /* Alle Seiten auf einen Blick */
-function showOver(on) { $('over').hidden = !on; board.classList.toggle('overview', on); $('overview').setAttribute('aria-pressed', on); if (on) { finishEdit(); setTool(null); select(null); drawOver(); $('over').querySelector('.now')?.scrollIntoView({ block: 'nearest' }); } }
+function showOver(on) { $('over').hidden = !on; board.classList.toggle('overview', on); $('overview').setAttribute('aria-pressed', on); if (cur) drawTabs(); if (on) { finishEdit(); setTool(null); select(null); drawOver(); $('over').querySelector('.now')?.scrollIntoView({ block: 'nearest' }); } }
 function drawOver() {
   const d = structuredClone(cur); for (const e of d.els) { const n = nodes.get(e.id); if (n) { e.mw = n.offsetWidth; e.mh = n.offsetHeight; } }
   const add = mk('div', 'item add'), ab = mk('button', 'open'), ap = mk('span', 'pic'); ap.append(icon('plus')); ab.append(ap, mk('span', 'nm', 'Neue Seite')); ab.onclick = () => addPage(cur.pages.at(-1).id); add.append(ab);
@@ -335,12 +344,12 @@ function showMain(whole) {
   page = MAIN; board.classList.add('onmain'); if (!mainAt) try { mainAt = JSON.parse(localStorage.getItem('mindmap:main:' + cur.id)); } catch {}
   const W = stage.clientWidth, H = stage.clientHeight; let c = mainAt;
   if (whole || !(c?.k > 0)) { const r = around(cur.els.filter(e => e.p === MAIN).map(box)); c = { x: r.x + r.w / 2, y: r.y + r.h / 2, k: Math.min(1, (W - 60) / (r.w || 1), (H - 170) / (r.h || 1)) }; }
-  const k = clamp(c.k, .05, 4); view = { k, x: W / 2 - c.x * k, y: H / 2 - c.y * k }; place(); saveView(); drawWires(); drawBar();
+  const k = clamp(c.k, .05, 4); view = { k, x: W / 2 - c.x * k, y: H / 2 - c.y * k }; place(); saveView(); drawWires(); drawTabs(); drawBar();
 }
 function showPage(id, whole) {
   cancelAnimationFrame(glide); if (id === MAIN) return showMain(whole); setLasso(false);
   const back = page === MAIN || board.classList.contains('onmain'); if (page === MAIN) saveView(); board.classList.remove('onmain'); showTray(false); page = id; if (back) drawWires(); pageNo = cur.pages.findIndex(p => p.id === id) + 1; const s = spots.get(id), W = stage.clientWidth, H = stage.clientHeight; let k = Math.min((W - 24) / s.w, 1.25); if (whole) k = Math.min(k, (H - 190) / s.h);
-  view = { k: clamp(k, .1, 4), x: 0, y: 46 }; bound(); place(); saveView(); drawBar();
+  view = { k: clamp(k, .1, 4), x: 0, y: 46 }; bound(); place(); saveView(); drawTabs(); drawBar();
 }
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function animate(to) {
@@ -408,13 +417,7 @@ function drawBar() {
     b('del', 'Löschen', remove);
   }
   else if (page === MAIN) {
-    const t = mk('button', 'put', 'Einfügen'), c = mk('button', 'count', 'Hauptseite'); t.prepend(icon('tray')); t.setAttribute('aria-pressed', !tray.hidden); t.title = 'Elemente von den Seiten einfügen'; t.onclick = () => { showTray(tray.hidden); drawBar(); };
-    c.setAttribute('aria-label', 'Hauptseite, alle Seiten zeigen'); c.onclick = () => showOver(true); bar.append(t, c); b('next', 'Zu Seite 1', () => flip(beside(1)));
-  }
-  else { // Blättern
-    const i = cur.pages.findIndex(p => p.id === page), c = mk('button', 'count', `${i + 1} / ${cur.pages.length}`); c.setAttribute('aria-label', `Seite ${i + 1} von ${cur.pages.length}, alle Seiten zeigen`); c.onclick = () => showOver(true);
-    b(i ? 'back' : 'main', i ? 'Vorige Seite' : 'Zur Hauptseite', () => flip(beside(-1))); bar.append(c);
-    if (i < cur.pages.length - 1) b('next', 'Nächste Seite', () => flip(beside(1))); else b('plus', 'Neue Seite', () => addPage());
+    const t = mk('button', 'put', tray.hidden ? 'Elemente einfügen' : 'Fertig'); t.prepend(icon('tray')); t.title = 'Elemente von den Seiten einfügen'; t.onclick = () => { showTray(tray.hidden); drawBar(); }; bar.append(t);
   }
   bar.hidden = !bar.childNodes.length;
 }

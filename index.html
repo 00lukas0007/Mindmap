@@ -87,11 +87,19 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #over .add .pic svg{width:28px;height:28px}
 @media(max-width:900px){#board.overview #tools{display:none}}
 #overview[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-@media(max-width:600px){#over{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 6px;padding-inline:10px}#board:not(.onmain) #fit,.onmain #newPage{display:none}}
+@media(max-width:600px){#over{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 6px;padding-inline:10px}}
 #stage.lassoing,.lassoing .el{cursor:crosshair}
 .lassoing .el.grp{cursor:move;outline:2px dashed var(--acc);outline-offset:5px}
 #wires .lasso{fill:var(--acc);fill-opacity:.06;stroke:var(--acc);pointer-events:none}
 @media(max-width:480px){#tools button{min-width:44px;padding:4px 6px}#tools i{margin:0 2px}}
+#tabs{display:flex;align-items:center;gap:2px;padding:4px 10px;border-bottom:1px solid var(--line);background:var(--bg);z-index:3;font-size:15px}
+#tabs button{display:flex;align-items:center;gap:6px;padding:0 12px;white-space:nowrap;flex:none;min-height:40px}
+#tabs .ic{width:20px;height:20px}
+#tablist{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
+#tablist::-webkit-scrollbar{display:none}
+#tablist [aria-current]{background:var(--ink)!important;color:var(--bg)}
+#overview{margin-left:auto;border:1px solid var(--line)}
+@media(max-width:600px){#tabs{padding:4px 8px}#tabs button{padding:0 10px}}
 /* Hauptseite ohne Rand; die Seiten bleiben unsichtbar liegen, damit ihre Maße stimmen */
 .onmain #stage{background:var(--card)}
 .onmain #world :is(.page,.phead,.longer,.el:not(.free)),#board:not(.onmain) .el.free{visibility:hidden;pointer-events:none}
@@ -111,7 +119,6 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
   #tray{width:auto;display:flex;gap:22px;overflow:auto hidden;border-left:0;border-top:1px solid var(--line);padding:0 14px calc(8px + env(safe-area-inset-bottom,0px))}
   #tray section{flex:none;flex-flow:column wrap;height:152px;align-content:flex-start;padding:8px 0}
   .chip{touch-action:pan-x;max-width:180px}.chip span{-webkit-line-clamp:2}}
-#bar .count{min-width:64px;padding:0 8px;font-size:15px;font-variant-numeric:tabular-nums}
 #stage.linking{cursor:crosshair}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
 #wires{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible}
@@ -206,11 +213,14 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
     <div class="end">
       <button class="icon" id="undo" aria-label="Rückgängig"><svg class="ic"><use href="#i-undo"/></svg></button>
       <button class="icon" id="redo" aria-label="Wiederholen"><svg class="ic"><use href="#i-redo"/></svg></button>
-      <button class="icon" id="newPage" aria-label="Neue Seite" title="Neue Seite"><svg class="ic"><use href="#i-page"/></svg></button>
-      <button class="icon" id="overview" aria-label="Alle Seiten" title="Alle Seiten" aria-pressed="false"><svg class="ic"><use href="#i-grid"/></svg></button>
       <button class="icon" id="fit" aria-label="Alles zeigen"><svg class="ic"><use href="#i-fit"/></svg></button>
     </div>
   </header>
+  <nav id="tabs" aria-label="Seiten">
+    <div id="tablist"></div>
+    <button id="newPage" aria-label="Neue Seite" title="Neue Seite"><svg class="ic"><use href="#i-plus"/></svg></button>
+    <button id="overview" aria-pressed="false"><svg class="ic"><use href="#i-grid"/></svg>Alle Seiten</button>
+  </nav>
   <div class="mid">
   <div id="stage">
     <div id="world"><svg id="wires" aria-hidden="true"></svg></div>
@@ -229,15 +239,13 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-sync" viewBox="0 0 24 24"><path d="M5 10a7.5 7.5 0 0 1 13-2.500L20 10M20 5v5h-5M19 14a7.500 7.500 0 0 1-13 2.500L4 14M4 19v-5h5"/></symbol>
-  <symbol id="i-page" viewBox="0 0 24 24"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8M18 2.500v6M15 5.500h6M9 14h6"/></symbol>
-  <symbol id="i-lasso" viewBox="0 0 24 24"><path d="M8 15.500C5 14.700 3 12.700 3 10.200 3 6.800 7 4 12 4s9 2.800 9 6.200-4 6.200-9 6.200c-.7 0-1.400 0-2-.1" stroke-dasharray="3.500 3"/><circle cx="8" cy="16.500" r="2"/><path d="M8 18.500c0 1.500-.8 2.500-2.500 2.500"/></symbol>
+  <symbol id="i-lasso" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500" stroke-dasharray="3.340 3.340" stroke-linecap="butt"/></symbol>
   <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6.500" cy="6.500" r="2.500"/><circle cx="6.500" cy="17.500" r="2.500"/><path d="M8.700 7.800L20 17M8.700 16.200L20 7"/></symbol>
   <symbol id="i-tray" viewBox="0 0 24 24"><path d="M12 3v10M8 9.500l4 4 4-4M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
   <symbol id="i-main" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.500"/><circle cx="4.500" cy="5" r="1.800"/><circle cx="19.500" cy="6" r="1.800"/><circle cx="18" cy="19.500" r="1.800"/><path d="M9.300 9.700L5.900 6.200M14.900 10.100l3-2.800M14.200 14.700l2.600 3.300"/></symbol>
   <symbol id="i-port" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="1.500"/></symbol>
   <symbol id="i-land" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="1.500"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1"/></symbol>
-  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-rect" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 12h8"/></symbol>
   <symbol id="i-oval" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9.5" ry="6.5"/><path d="M8 12h8"/></symbol>
@@ -255,8 +263,8 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 15V6a2 2 0 0 1 2-2h9"/></symbol>
 </svg>
 
-<script src="store.js"></script>
-<script src="sync.js"></script>
-<script src="app.js"></script>
+<script src="store.js?v=7"></script>
+<script src="sync.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
