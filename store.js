@@ -1,12 +1,14 @@
 'use strict';
 /* Speicher. Jeder Ordner und jedes Notizbuch ist ein eigenes Dokument:
-   {id, kind:'folder'|'book', name, parent, updated, deleted?, pages?, els?, links?}
+   {id, kind:'folder'|'book', name, parent, updated, deleted?, pages?, els?, links?, main?}
    pages: [{id, land, ext?}], els liegen mit p auf einer Seite, x/y zählen ab deren linker oberer Ecke.
+   main: {els, links} ist die Hauptseite ohne Rand, ihre Elemente tragen p = MAIN.
    Die App kennt nur Store. sync.js hängt sich mit onSave, raw und merge ein
    und lässt sich so gegen einen anderen Dienst tauschen.
    Bei zwei Fassungen gewinnt die neuere (updated); Gelöschtes bleibt als Marke erhalten. */
 // ext: wie oft die Seite um ein Viertel ihrer ursprünglichen Höhe verlängert wurde
 const Paper = p => { const [w, h] = p.land ? [792, 560] : [560, 792]; return { w, h: h * (1 + (p.ext || 0) / 4), base: h }; };
+const MAIN = '*'; // keine gültige id, kann also nie mit einer Seite zusammenfallen
 const Store = (() => {
   const PRE = 'mindmap:doc:', docs = new Map(), subs = [];
   let saved = () => {}, failed = false;
@@ -14,6 +16,18 @@ const Store = (() => {
   const str = (v, n) => String(v ?? '').slice(0, n);
   const num = v => Number.isFinite(+v) ? +v : 0;
   const okId = v => typeof v === 'string' && /^[a-z0-9]{1,40}$/.test(v);
+
+  const cleanEls = (list, spot) => (Array.isArray(list) ? list : []).filter(e => e && okId(e.id)).map(e => {
+    const x = { id: e.id, p: spot(e), type: e.type === 'emoji' ? 'emoji' : 'text', x: num(e.x), y: num(e.y), mw: num(e.mw), mh: num(e.mh) };
+    if (x.type === 'emoji') { x.char = str(e.char, 40) || '🙂'; x.size = Math.min(600, Math.max(24, num(e.size) || 56)); }
+    else { x.text = str(e.text, 20000); x.shape = e.shape === 'oval' ? 'oval' : 'rect'; if (e.fs) x.fs = Math.min(200, Math.max(8, num(e.fs))); if (e.w) x.w = Math.max(24, num(e.w)); if (e.w && e.h) x.h = Math.max(16, num(e.h)); }
+    return x;
+  });
+  function cleanLinks(list, els) {
+    const ids = new Set(els.map(e => e.id));
+    return (Array.isArray(list) ? list : []).filter(l => l && okId(l.id) && ids.has(l.a) && ids.has(l.b) && l.a !== l.b)
+      .map(l => ({ id: l.id, a: l.a, b: l.b, kind: ['line', 'arrow', 'both'].includes(l.kind) ? l.kind : 'line' }));
+  }
 
   // Fremde Daten (Sicherung, Sync) nie ungeprüft übernehmen
   function clean(d) {
@@ -24,16 +38,11 @@ const Store = (() => {
       const list = Array.isArray(d.pages) ? d.pages : [], had = new Set();
       o.pages = list.filter(p => p && okId(p.id) && !had.has(p.id) && had.add(p.id)).map(p => ({ id: p.id, land: !!p.land, ext: Math.min(80, Math.max(0, Math.round(num(p.ext)))) }));
       if (!o.pages.length) o.pages = [{ id: 'p1', land: true }];
-      o.els = (Array.isArray(d.els) ? d.els : []).filter(e => e && okId(e.id)).map(e => {
-        const x = { id: e.id, p: had.has(e.p) ? e.p : o.pages[0].id, type: e.type === 'emoji' ? 'emoji' : 'text', x: num(e.x), y: num(e.y), mw: num(e.mw), mh: num(e.mh) };
-        if (x.type === 'emoji') { x.char = str(e.char, 40) || '🙂'; x.size = Math.min(600, Math.max(24, num(e.size) || 56)); }
-        else { x.text = str(e.text, 20000); x.shape = e.shape === 'oval' ? 'oval' : 'rect'; if (e.fs) x.fs = Math.min(200, Math.max(8, num(e.fs))); if (e.w) x.w = Math.max(24, num(e.w)); if (e.w && e.h) x.h = Math.max(16, num(e.h)); }
-        return x;
-      });
+      o.els = cleanEls(d.els, e => had.has(e.p) ? e.p : o.pages[0].id);
       if (!list.length && o.els.length) fromBoard(o);
-      const ids = new Set(o.els.map(e => e.id));
-      o.links = (Array.isArray(d.links) ? d.links : []).filter(l => l && okId(l.id) && ids.has(l.a) && ids.has(l.b) && l.a !== l.b)
-        .map(l => ({ id: l.id, a: l.a, b: l.b, kind: ['line', 'arrow', 'both'].includes(l.kind) ? l.kind : 'line' }));
+      o.links = cleanLinks(d.links, o.els);
+      const ids = new Set(o.els.map(e => e.id)), els = cleanEls(d.main?.els, () => MAIN).filter(e => !ids.has(e.id));
+      o.main = { els, links: cleanLinks(d.main?.links, els) };
     }
     return o;
   }
@@ -50,8 +59,11 @@ const Store = (() => {
   function merge(raw, keep = true) {
     const d = clean(raw), old = d && docs.get(d.id);
     if (!d || (old && old.updated >= d.updated)) return false;
+    // Eine App-Fassung ohne Hauptseite hat sie beim Speichern weggelassen: eigene behalten und neu verteilen
+    const lost = d.kind === 'book' && !raw.main && old?.main?.els.length;
+    if (lost) { d.main = old.main; d.updated++; }
     docs.set(d.id, d);
-    if (keep) persist(d);
+    if (keep || lost) persist(d);
     subs.forEach(f => f(d));
     return true;
   }
