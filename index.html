@@ -11,14 +11,16 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png?v=12">
-<link rel="icon" type="image/png" href="icon-180.png?v=12">
+<link rel="apple-touch-icon" href="icon-180.png?v=13">
+<link rel="icon" type="image/png" href="icon-180.png?v=13">
 <style>
 /* Schwarz-weiß, hell und dunkel */
 :root{color-scheme:light dark;
   --bg:light-dark(#fff,#000);--card:light-dark(#fff,#1c1c1e);--ink:light-dark(#000,#fff);--desk:light-dark(#ececec,#000);
   --soft:light-dark(#666,#a0a0a0);--line:light-dark(#d4d4d4,#3a3a3c);--hover:light-dark(#ededed,#2c2c2e);
-  --acc:light-dark(#000,#fff);--warn:light-dark(#c4161c,#ff6961)}
+  --acc:light-dark(#000,#fff);--warn:light-dark(#c4161c,#ff6961);
+  --rim-red:light-dark(#d3302f,#ff6b62);--rim-orange:light-dark(#d9690a,#ff9f45);--rim-yellow:light-dark(#b88a00,#f0cc3c);--rim-green:light-dark(#2c8a3c,#5cc76c);--rim-blue:light-dark(#2468cc,#6ba6ff);--rim-purple:light-dark(#8543c4,#bf8cf5);--rim-gray:light-dark(#808080,#a0a0a0);
+  --fill-red:light-dark(#ffd3cf,#6b201c);--fill-orange:light-dark(#ffdfb8,#663a0c);--fill-yellow:light-dark(#fff0a3,#574806);--fill-green:light-dark(#cdeecb,#1d4f27);--fill-blue:light-dark(#cfe2ff,#1c4078);--fill-purple:light-dark(#e6d6fb,#4c2b70);--fill-gray:light-dark(#e2e2e2,#4a4a4c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -184,7 +186,7 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 .sel:not(.edit)>.grip,.sel:not(.edit)>.side{display:block}
 #ctx{position:absolute;z-index:5;display:flex;background:var(--ink);color:var(--bg);border-radius:12px;padding:0 4px;box-shadow:0 4px 18px rgb(0 0 0/.25);white-space:nowrap}
 #ctx button{padding:0 10px;font-size:15px;border-radius:8px}
-@media(max-width:480px){#ctx{padding:0 2px}#ctx button{padding:0 8px;font-size:14px}}
+@media(max-width:480px){#ctx{padding:0 2px;width:max-content;max-width:calc(100% - 12px);flex-wrap:wrap;justify-content:center}#ctx button{padding:0 8px;font-size:14px}}
 @media(hover:hover){#ctx button:not(:disabled):hover{background:var(--soft)}}
 #bar{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;align-items:center;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;z-index:4;max-width:calc(100% - 20px)}
 #bar [aria-pressed=true]{background:var(--hover);color:var(--acc)}
@@ -192,9 +194,22 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #bar{width:max-content}#bar .many{white-space:nowrap}
 .typing #bar{bottom:10px}
 #bar.top{top:10px;bottom:auto}
-.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));max-height:min(300px,40vh);overflow-y:auto;margin:14px -6px 0}
+#bar.open{flex-wrap:wrap;justify-content:center;max-width:min(384px,calc(100% - 20px))}
+.tint{flex:1 0 100%;padding:4px 4px 6px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.tint>div{display:grid;grid-template-columns:44px repeat(8,minmax(0,1fr));align-items:center}
+.tint span{font-size:14px;padding-left:4px}
+.tint button{padding:0;display:grid;place-items:center;border-radius:50%}
+.tint i{width:26px;height:26px;border-radius:50%;box-sizing:border-box;position:relative}
+.rim i{border:4px solid var(--c,var(--ink))}.fill i{background:var(--c,var(--card));border:1px solid var(--soft)}
+.plain i{border:1.5px solid var(--soft)!important}.plain i::after{content:"";position:absolute;left:50%;top:-1px;bottom:-1px;width:1.5px;background:var(--soft);transform:rotate(45deg)}
+#bar .tint button{background:none!important}.tint [aria-pressed=true] i{outline:2px solid var(--ink);outline-offset:2px}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));height:min(300px,40vh);align-content:start;overflow-y:auto;margin:14px -6px 0}
+.picks .nix{grid-column:1/-1;margin:12px 6px}
+/* oben angeheftet, damit die iPhone-Tastatur die Treffer nicht verdeckt */
+@media(pointer:coarse){dialog.emojis{margin-top:calc(10px + env(safe-area-inset-top,0px));padding:14px 16px;max-height:calc(var(--h,100dvh) - 20px - env(safe-area-inset-top,0px));overflow:hidden}
+  dialog.emojis[open]{display:flex;flex-direction:column}dialog.emojis>*{flex:none}.emojis .picks{flex:0 1 340px;height:auto;min-height:60px}}
 .picks button{font-size:28px;line-height:1;padding:0;aspect-ratio:1}
-#emoji{font-size:22px}
+#emoji{font-size:18px}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .seg button{border:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:8px}
 .seg [aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
@@ -309,14 +324,16 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-color" viewBox="0 0 24 24"><path d="M12 3.500c3.500 4 6 7 6 10.500a6 6 0 0 1-12 0c0-3.500 2.500-6.500 6-10.500z"/><path d="M12 17a3 3 0 0 0 3-3"/></symbol>
   <symbol id="i-del" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></symbol>
   <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 9h15M15 5l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 15V6a2 2 0 0 1 2-2h9"/></symbol>
 </svg>
 
-<script src="store.js?v=12"></script>
-<script src="sync.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="store.js?v=13"></script>
+<script src="sync.js?v=13"></script>
+<script src="app.js?v=13"></script>
+<script src="emoji.js?v=13" defer></script>
 </body>
 </html>
