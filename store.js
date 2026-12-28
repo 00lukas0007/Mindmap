@@ -1,13 +1,16 @@
 'use strict';
 /* Speicher. Jeder Ordner und jedes Notizbuch ist ein eigenes Dokument:
-   {id, kind:'folder'|'book', name, parent, updated, deleted?, pages?, els?, links?, main?}
+   {id, kind:'folder'|'book', name, parent, updated, deleted?, pin?, pages?, els?, links?, main?}
    pages: [{id, land, ext?, name?}], els liegen mit p auf einer Seite, x/y zählen ab deren linker oberer Ecke.
    main: {els, links} ist die Hauptseite ohne Rand, ihre Elemente tragen p = MAIN.
    Die App kennt nur Store. sync.js hängt sich mit onSave, raw und merge ein
    und lässt sich so gegen einen anderen Dienst tauschen.
-   Bei zwei Fassungen gewinnt die neuere (updated); Gelöschtes bleibt als Marke erhalten. */
+   Bei zwei Fassungen gewinnt die neuere (updated); Gelöschtes bleibt als Marke erhalten.
+   Papierkorb: deleted mit Inhalt. Endgültig gelöscht: deleted ohne Inhalt und parent = GONE; das Feld parent
+   behalten auch ältere Versionen beim Abgleich, ein neues Feld würden sie wegwerfen. */
 // ext: wie oft die Seite um ein Viertel ihrer ursprünglichen Höhe verlängert wurde
 const Paper = p => { const [w, h] = p.land ? [792, 560] : [560, 792]; return { w, h: h * (1 + (p.ext || 0) / 4), base: h }; };
+const GONE = 'gone'; // kürzer als jede echte id
 const MAIN = '*'; // keine gültige id, kann also nie mit einer Seite zusammenfallen
 const Store = (() => {
   const PRE = 'mindmap:doc:', docs = new Map(), subs = [];
@@ -34,6 +37,7 @@ const Store = (() => {
     if (!d || !okId(d.id) || !['folder', 'book', 'board'].includes(d.kind)) return null;
     const o = { id: d.id, kind: d.kind === 'folder' ? 'folder' : 'book', name: str(d.name, 120) || 'Ohne Namen', parent: okId(d.parent) ? d.parent : '', updated: num(d.updated) };
     if (d.deleted) o.deleted = true;
+    if (typeof d.pin === 'boolean') o.pin = d.pin;
     if (o.kind === 'book') {
       const list = Array.isArray(d.pages) ? d.pages : [], had = new Set();
       o.pages = list.filter(p => p && okId(p.id) && !had.has(p.id) && had.add(p.id)).map(p => ({ id: p.id, land: !!p.land, ext: Math.min(80, Math.max(0, Math.round(num(p.ext)))), ...(str(p.name, 60).trim() && { name: str(p.name, 60).trim() }) }));
@@ -58,12 +62,16 @@ const Store = (() => {
   }
   function merge(raw, keep = true) {
     const d = clean(raw), old = d && docs.get(d.id);
+    // Ältere Versionen kennen pin nicht und lassen es weg: eigenes behalten und neu verteilen
+    const unpinned = old?.pin && raw.pin === undefined;
+    if (unpinned && old.updated === d.updated) { old.updated++; persist(old); }
     if (!d || (old && old.updated >= d.updated)) return false;
+    if (unpinned) { d.pin = true; d.updated++; }
     // Eine App-Fassung ohne Hauptseite hat sie beim Speichern weggelassen: eigene behalten und neu verteilen
     const lost = d.kind === 'book' && !raw.main && old?.main?.els.length;
     if (lost) { d.main = old.main; d.updated++; }
     docs.set(d.id, d);
-    if (keep || lost) persist(d);
+    if (keep || lost || unpinned) persist(d);
     subs.forEach(f => f(d));
     return true;
   }
@@ -84,11 +92,13 @@ const Store = (() => {
     empty: () => !docs.size,
     get: id => { const d = docs.get(id); return d && !d.deleted ? d : null; },
     all: () => [...docs.values()].filter(d => !d.deleted),
+    trash: () => [...docs.values()].filter(d => d.deleted && d.parent !== GONE),
     save(d) {
       if (d.kind === 'book') d.main ||= { els: [], links: [] }; // neue Notizbücher haben noch keine Hauptseite
       d.updated = Math.max(Date.now(), (docs.get(d.id)?.updated || 0) + 1);
       docs.set(d.id, d); persist(d); saved();
     },
+    purge(d) { this.save({ id: d.id, kind: d.kind, name: '', parent: GONE, deleted: true, ...(d.kind === 'book' && { pages: [{ id: 'p1', land: true }], els: [], links: [] }) }); },
     merge, raw: () => [...docs.values()], onSave: f => { saved = f; },
     onChange: f => subs.push(f),
     dump: () => JSON.stringify({ app: 'mindmap', v: 1, docs: [...docs.values()].filter(d => !d.deleted) }),

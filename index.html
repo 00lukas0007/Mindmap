@@ -55,6 +55,14 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 .pic svg{width:100%;height:100%;display:block;pointer-events:none}
 .nm{display:block;margin-top:8px;padding-right:34px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sub{display:block;font-size:13px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nm .ic{display:inline-block;width:16px;height:16px;vertical-align:-2px;margin-right:4px}
+.open[aria-pressed]{position:relative}.open[aria-pressed] .nm{padding-right:0}.open[aria-pressed]>.ic{position:absolute;right:10px;top:10px;width:28px;height:28px;border-radius:50%;background:var(--bg);color:var(--soft)}
+.open[aria-pressed=false]>.ic use{opacity:.35}.open[aria-pressed=true]{background:var(--hover)}.open[aria-pressed=true]>.ic{background:var(--ink);color:var(--bg)}
+#pick[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.bin #q,.bin #newFolder,.bin #newBoard{display:none}.bin .acts{justify-content:flex-end}
+.toBin{grid-column:1/-1;justify-self:start;display:flex;align-items:center;gap:8px;padding:0 12px 0 8px;color:var(--soft)}
+#picked{display:flex;align-items:center;gap:2px;padding:6px max(12px,3vw) calc(6px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);background:var(--bg)}#picked[hidden]{display:none}
+#picked span{flex:1;font-size:15px}#picked button{display:grid;justify-items:center;padding:4px 8px;min-width:64px;font-size:13px}#picked b{font-weight:400}
 .item .more{position:absolute;right:2px;bottom:6px;color:var(--soft)}
 .drop{background:var(--hover)!important;outline:2px solid var(--acc)}
 .dragging{opacity:.4}
@@ -214,10 +222,12 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
       <input id="q" type="search" placeholder="Suchen" aria-label="Notizbücher durchsuchen" autocomplete="off">
       <button class="btn" id="newFolder" aria-label="Neuer Ordner"><svg class="ic"><use href="#i-folder"/></svg><span class="long">Ordner</span></button>
       <button class="btn main" id="newBoard" aria-label="Neues Notizbuch"><svg class="ic"><use href="#i-plus"/></svg><span class="long">Notizbuch</span></button>
+      <button class="icon" id="pick" aria-pressed="false" aria-label="Auswählen" title="Auswählen"><svg class="ic"><use href="#i-check"/></svg></button>
       <button class="icon" id="backup" aria-label="Sync und Sicherung"><svg class="ic"><use href="#i-sync"/></svg></button>
     </div>
   </header>
   <div id="list"></div>
+  <div id="picked" role="toolbar" aria-label="Auswahl" hidden></div>
 </main>
 
 <main class="view" id="board" hidden>
@@ -268,6 +278,8 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.300l2.800 2.800L16 9.500"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-sync" viewBox="0 0 24 24"><path d="M5 10a7.5 7.5 0 0 1 13-2.500L20 10M20 5v5h-5M19 14a7.500 7.500 0 0 1-13 2.500L4 14M4 19v-5h5"/></symbol>
   <symbol id="i-fold" viewBox="0 0 24 24"><rect x="3.500" y="4" width="17" height="16" rx="2"/><path d="M3.500 9h17M9 16.500l3-3 3 3"/></symbol>
