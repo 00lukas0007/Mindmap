@@ -536,11 +536,17 @@ function pickEmoji(id) { // eigenes Fenster: bleibt offen, auch wenn die Emoji-P
   const g = mk('div', 'picks'); g.append(...PICKS.map(c => btn(c, () => take(c), '')));
   openDlg('Emoji wählen', i, hint, g); if (isTouch) document.activeElement?.blur(); else i.focus();
 }
-function edit(id) {
+// Schreibmarke an die Stelle unter dem Zeiger setzen; neben dem Text zählt die nächstgelegene Stelle
+function caretAt(t, x, y) {
+  const b = t.getBoundingClientRect(), px = clamp(x, b.left + 1, b.right - 1), py = clamp(y, b.top + 1, b.bottom - 1), s = getSelection(); let r = null;
+  if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(px, py); if (c) { r = document.createRange(); r.setStart(c.offsetNode, c.offset); } } else r = document.caretRangeFromPoint?.(px, py);
+  if (!r || !t.contains(r.startContainer)) return; r.collapse(true); s.removeAllRanges(); s.addRange(r);
+}
+function edit(id, spot) {
   finishEdit(); const e = el(id), n = nodes.get(id); select(id); if (e.type === 'emoji') return pickEmoji(id); editing = id; n.classList.add('edit'); board.classList.add('typing');
   {
     const t = n.querySelector('.t'); t.contentEditable = 'true'; try { t.contentEditable = 'plaintext-only'; } catch {}
-    t.focus({ preventScroll: true }); const r = document.createRange(); r.selectNodeContents(t); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    t.focus({ preventScroll: true }); const r = document.createRange(); r.selectNodeContents(t); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); if (spot) caretAt(t, ...spot);
     t.oninput = () => { e.text = t.innerText.replace(/\n$/, ''); if (!e.text) t.textContent = ''; drawWires(); lazySave(); };
     t.onblur = finishEdit;
   }
@@ -576,15 +582,19 @@ new ResizeObserver(refit).observe(stage); dlg.addEventListener('close', refit);
 vv?.addEventListener('resize', size); vv?.addEventListener('scroll', () => scrollTo(0, 0)); size();
 
 /* Zeiger auf der Fläche */
-const ptr = new Map(); let act = null, glide = 0, tap = { t: 0 };
+const ptr = new Map(); let act = null, glide = 0, tap = { t: 0 }, write = null; const near = e => Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
 stage.addEventListener('pointerdown', e => {
-  if (e.button > 1 || e.target.closest('button') || (editing && e.target.closest('.edit'))) return;
+  if (e.button > 1 || e.target.closest('button')) return;
+  if (editing && e.target.closest('.edit')) { // im Text setzt der Browser die Marke und markiert, daneben hier von Hand
+    if (tap.wrote === editing && performance.now() - tap.t < 380 && near(e)) { e.preventDefault(); const id = editing; tap = { t: 0 }; return menuAt(id, e.clientX, e.clientY); }
+    if (!e.target.closest('.t')) { e.preventDefault(); caretAt(nodes.get(editing).querySelector('.t'), e.clientX, e.clientY); } return;
+  }
   e.preventDefault(); finishEdit(); document.activeElement?.blur?.();
   cancelAnimationFrame(glide); ptr.set(e.pointerId, [e.clientX, e.clientY]); try { stage.setPointerCapture(e.pointerId); } catch {}
   if (ptr.size === 2) { cancelAct(); const [a, b] = [...ptr.values()]; act = { k: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z: view.k, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
   if (ptr.size > 2) return;
   const n = e.target.closest('.el'), w = e.target.closest('[data-wire]'), x = n && el(n.dataset.id);
-  act = { k: e.button === 1 ? 'pan' : lasso ? (x && group.has(x.id) ? 'group' : 'lasso') : tool && x ? 'link' : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: w?.dataset.wire, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
+  act = { k: e.button === 1 ? 'pan' : lasso ? (x && group.has(x.id) ? 'group' : 'lasso') : tool && x ? 'link' : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: w?.dataset.wire, on: !!x && sel === x.id, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
   if (act.k === 'group') act.all = members().map(e => ({ e, x: e.x, y: e.y }));
   if (act.k === 'lasso') act.from = toWorld(e.clientX, e.clientY);
   if (act.k === 'size' || act.k === 'side') { const b = box(x); act.bw = b.mw; act.bh = b.mh; }
@@ -650,15 +660,22 @@ function up(e) {
     (function roll() { if (!cur || Math.hypot(v, h) < .4) return cur && saveView(); const y = view.y; view.x += h; view.y += v; v *= .96; h *= .96; bound(); place(); if (view.y === y) v = 0; glide = requestAnimationFrame(roll); })(); return;
   }
   if (a.k === 'size' || a.k === 'side') return;
-  const id = a.e?.id || a.w || '', now = performance.now(), two = !tool && tap.id === id && now - tap.t < 380 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
+  const id = a.e?.id || a.w || '', now = performance.now(), two = !tool && tap.id === id && now - tap.t < 380 && near(e);
   tap = two ? { t: 0 } : { t: now, id, x: e.clientX, y: e.clientY };
   if (lasso && !(two && !a.e)) { if (!a.e) return setLasso(false); if (!group.delete(a.e.id)) group.add(a.e.id); return drawGroup(); }
   if (two && !a.w) return menuAt(a.e?.id, e.clientX, e.clientY);
+  // Noch ein Klick auf den ausgewählten Block: genau dort weiterschreiben
+  if (a.on && a.k === 'move' && a.e.type === 'text') {
+    tap.wrote = id; const go = write = () => { if (write !== go) return; write = null; if (cur && sel === id) edit(id, [e.clientX, e.clientY]); };
+    if (e.pointerType === 'mouse') go(); else setTimeout(go, 60); return; // Finger: gleich bei touchend, sonst öffnet das iPhone keine Tastatur
+  }
   if (a.e) select(a.e.id);
   else if (a.w && !tool) select(a.w);
   else { if (tool) setTool(null); select(null); }
 }
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+stage.addEventListener('touchend', e => { if (write) { e.preventDefault(); write(); } }, { passive: false });
+stage.addEventListener('mousedown', e => { if (editing && e.target.closest('.edit') && !e.target.closest('.t')) e.preventDefault(); }); // sonst endet das Schreiben
 stage.addEventListener('contextmenu', e => { // Rechtsklick auf dem Mac
   if (editing) return; e.preventDefault(); if (tool || e.target.closest('button,[data-wire]')) return; menuAt(e.target.closest('.el')?.dataset.id, e.clientX, e.clientY);
 });
