@@ -1,5 +1,5 @@
 // Erst Netz, dann Zwischenspeicher: neue Versionen kommen sofort an, offline läuft die letzte.
-const C = 'mindmap-v5', FILES = ['./', 'store.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const C = 'mindmap-v6', FILES = ['./', 'store.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C && x.startsWith('mindmap-')).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

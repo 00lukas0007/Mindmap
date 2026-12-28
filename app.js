@@ -6,7 +6,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const sv = (tag, at) => { const n = document.createElementNS(NS, tag); for (const k in at) n.setAttribute(k, at[k]); return n; };
 const icon = n => { const s = sv('svg', { class: 'ic' }); s.append(sv('use', { href: '#i-' + n })); return s; };
-const finder = $('finder'), board = $('board'), list = $('list'), stage = $('stage'), world = $('world'), wires = $('wires'), bar = $('bar'), dlg = $('dlg');
+const finder = $('finder'), board = $('board'), list = $('list'), stage = $('stage'), world = $('world'), wires = $('wires'), bar = $('bar'), tray = $('tray'), dlg = $('dlg');
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
 /* ---------- Hinweis und Dialoge ---------- */
@@ -44,7 +44,7 @@ function drawFinder() {
     const b = mk('button', '', d.name); b.dataset.into = d.id; b.onclick = () => go(d.id ? 'f-' + d.id : ''); c.append(b);
   });
   const q = $('q').value.trim().toLocaleLowerCase('de');
-  const items = q ? Store.all().filter(d => d.name.toLocaleLowerCase('de').includes(q) || d.els?.some(e => (e.text || e.char || '').toLocaleLowerCase('de').includes(q))).sort((a, b) => b.updated - a.updated) : kids(here);
+  const items = q ? Store.all().filter(d => d.name.toLocaleLowerCase('de').includes(q) || [...(d.els || []), ...(d.main?.els || [])].some(e => (e.text || e.char || '').toLocaleLowerCase('de').includes(q))).sort((a, b) => b.updated - a.updated) : kids(here);
   list.replaceChildren(...items.map(d => {
     const w = mk('div', 'item ' + d.kind), o = mk('button', 'open'), pic = mk('span', 'pic'), n = d.kind === 'folder' ? kids(d.id).length : 0;
     if (d.kind === 'folder') { w.dataset.into = d.id; pic.append(folderPic()); } else pic.append(thumb(d));
@@ -63,11 +63,25 @@ function folderPic() {
   return s;
 }
 const dims = e => ({ w: e.mw || (e.type === 'emoji' ? e.size * 1.3 : 120), h: e.mh || (e.type === 'emoji' ? e.size * 1.2 : 50) });
-// Vorschau: in der Übersicht die erste Seite in Grundgröße, sonst eine ganze Seite
+// Rahmen um Elemente, w/h kommen aus den gemerkten Maßen
+function around(els) {
+  let a = 1e9, b = 1e9, c = -1e9, d = -1e9;
+  for (const e of els) { const { w, h } = dims(e); a = Math.min(a, e.x - w / 2); b = Math.min(b, e.y - h / 2); c = Math.max(c, e.x + w / 2); d = Math.max(d, e.y + h / 2); }
+  return els.length ? { x: a, y: b, w: c - a, h: d - b } : { x: 0, y: 0, w: 0, h: 0 };
+}
+// Vorschau: in der Übersicht die erste Seite in Grundgröße, sonst eine ganze Seite oder die Hauptseite
 function thumb(d, pid) {
-  const p = d.pages.find(x => x.id === pid) || d.pages[0], P = Paper(p), els = d.els.filter(e => e.p === p.id), m = new Map(els.map(e => [e.id, e]));
+  if (pid === MAIN) {
+    const els = d.els.filter(e => e.p === MAIN), r = around(els), w = Math.max(r.w + 80, 640), h = Math.max(r.h + 80, 480);
+    return paint(sv('svg', { viewBox: `${r.x + r.w / 2 - w / 2} ${r.y + r.h / 2 - h / 2} ${w} ${h}` }), els, d.links);
+  }
+  const p = d.pages.find(x => x.id === pid) || d.pages[0], P = Paper(p);
   const s = sv('svg', { viewBox: `-8 -8 ${P.w + 16} ${(pid ? P.h : P.base) + 16}`, preserveAspectRatio: pid ? 'xMidYMid' : 'xMidYMax' }); s.append(sv('rect', { width: P.w, height: P.h, rx: 6, fill: 'var(--card)', stroke: 'var(--soft)', 'stroke-width': 3 }));
-  for (const l of d.links) { if (!m.has(l.a) || !m.has(l.b)) continue; const g = sv('g', { stroke: 'var(--ink)', 'stroke-width': 2.5, fill: 'var(--ink)' }); wire(g, l.kind, ends(m.get(l.a), m.get(l.b)), true); s.append(g); }
+  return paint(s, d.els.filter(e => e.p === p.id), d.links);
+}
+function paint(s, els, links) {
+  const m = new Map(els.map(e => [e.id, e]));
+  for (const l of links) { if (!m.has(l.a) || !m.has(l.b)) continue; const g = sv('g', { stroke: 'var(--ink)', 'stroke-width': 2.5, fill: 'var(--ink)' }); wire(g, l.kind, ends(m.get(l.a), m.get(l.b)), true); s.append(g); }
   for (const e of els) {
     const { w, h } = dims(e);
     if (e.type === 'emoji') { const t = sv('text', { x: e.x, y: e.y, 'font-size': e.size, 'text-anchor': 'middle', 'dominant-baseline': 'central' }); t.textContent = e.char; s.append(t); continue; }
@@ -155,20 +169,39 @@ $('backup').onclick = () => {
 let cur = null, page = '', view = { x: 0, y: 0, k: 1 }, nodes = new Map(), sel = null, tool = null, editing = null, undoS = [], redoS = [], last = '';
 const el = id => cur.els.find(e => e.id === id), snap = () => JSON.stringify({ pages: cur.pages, els: cur.els, links: cur.links });
 
+// Im Speicher liegt die Hauptseite getrennt, hier zusammen mit den Seiten in els und links
+function join(d) { const c = structuredClone(d); c.els.push(...c.main.els); c.links.push(...c.main.links); delete c.main; return c; }
+function split() {
+  const c = structuredClone({ pages: cur.pages, els: cur.els, links: cur.links }), on = new Set(c.els.filter(e => e.p === MAIN).map(e => e.id));
+  return { pages: c.pages, els: c.els.filter(e => !on.has(e.id)), links: c.links.filter(l => !on.has(l.a)), main: { els: c.els.filter(e => on.has(e.id)), links: c.links.filter(l => on.has(l.a)) } };
+}
+const shown = e => (e.p === MAIN) === (page === MAIN); // liegt auf der gezeigten Fläche
+
 function openBoard(d) {
-  cur = structuredClone(d); undoS = []; redoS = []; sel = null; editing = null; setTool(null);
+  cur = join(d); mainAt = null; showTray(false); undoS = []; redoS = []; sel = null; editing = null; setTool(null);
   $('title').textContent = cur.name; finder.hidden = true; board.hidden = false; document.title = cur.name;
   let at = ''; try { at = localStorage.getItem('mindmap:at:' + cur.id); } catch {}
-  page = cur.pages.some(p => p.id === at) ? at : cur.pages[0].id; draw(); last = snap(); showPage(page);
+  page = at === MAIN || cur.pages.some(p => p.id === at) ? at : cur.pages[0].id; draw(); last = snap(); showPage(page);
 }
-function closeBoard() { if (!cur) return; finishEdit(); saveView(); showOver(false); cancelAnimationFrame(glide); cur = null; sel = null; setTool(null); board.hidden = true; finder.hidden = false; document.title = 'Mindmap'; }
-function saveView() { try { localStorage.setItem('mindmap:at:' + cur.id, page); } catch {} }
+function closeBoard() { if (!cur) return; finishEdit(); setLasso(false); saveView(); showOver(false); showTray(false); cancelAnimationFrame(glide); cur = null; sel = null; setTool(null); board.hidden = true; finder.hidden = false; document.title = 'Mindmap'; }
+let mainAt = null; // Mitte und Zoom der Hauptseite
+function saveView() {
+  try {
+    localStorage.setItem('mindmap:at:' + cur.id, page); if (page !== MAIN) return;
+    mainAt = { x: (stage.clientWidth / 2 - view.x) / view.k, y: (stage.clientHeight / 2 - view.y) / view.k, k: view.k }; localStorage.setItem('mindmap:main:' + cur.id, JSON.stringify(mainAt));
+  } catch {}
+}
 function commit() {
   const now = snap(); if (now === last) return;
   undoS.push(last); if (undoS.length > 200) undoS.shift(); redoS = []; last = now; store();
 }
-function store() { for (const e of cur.els) { const n = nodes.get(e.id); if (n) { e.mw = n.offsetWidth; e.mh = n.offsetHeight; } } last = snap(); const d = Store.get(cur.id); if (!d) return; Store.save({ ...d, pages: structuredClone(cur.pages), els: structuredClone(cur.els), links: structuredClone(cur.links) }); state(); }
-function step(from, to) { finishEdit(); if (!from.length) return; to.push(last); Object.assign(cur, JSON.parse(from.pop())); last = snap(); sel = null; const p = page; draw(); store(); if (p !== page) showPage(page); else { bound(); place(); } }
+function store() { for (const e of cur.els) { const n = nodes.get(e.id); if (n) { e.mw = n.offsetWidth; e.mh = n.offsetHeight; } } last = snap(); const d = Store.get(cur.id); if (!d) return; Store.save({ ...d, ...split() }); state(); }
+function step(from, to) { finishEdit(); if (!from.length) return; to.push(last); const old = cur.els; Object.assign(cur, JSON.parse(from.pop())); last = snap(); sel = null; const p = page, far = elsewhere(old, cur.els); draw(); store(); if (far) showPage(far); else if (p !== page) showPage(page); else { bound(); place(); } }
+// Hat der Schritt nur auf der nicht gezeigten Fläche etwas geändert, dorthin wechseln
+function elsewhere(a, b) {
+  const A = new Map(a.map(e => [e.id, JSON.stringify(e)])), B = new Map(b.map(e => [e.id, JSON.stringify(e)])), diff = [...b.filter(e => A.get(e.id) !== B.get(e.id)), ...a.filter(e => !B.has(e.id))];
+  const to = diff.length && !diff.some(shown) && diff[0].p; return to && (to === MAIN || cur.pages.some(p => p.id === to)) ? to : '';
+}
 const undo = () => step(undoS, redoS), redo = () => step(redoS, undoS);
 $('undo').onclick = undo; $('redo').onclick = redo;
 function state() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; }
@@ -176,7 +209,7 @@ function state() { $('undo').disabled = !undoS.length; $('redo').disabled = !red
 /* Seiten liegen nebeneinander, page ist die gezeigte */
 const GAP = 44; let spots = new Map();
 function layout() {
-  let x = 0; spots = new Map();
+  let x = 0; spots = new Map([[MAIN, { x: 0, y: 0, w: 0, h: 0 }]]);
   for (const p of cur.pages) { const { w, h } = Paper(p); spots.set(p.id, { x, y: 0, w, h }); x += w + GAP; }
   if (!spots.has(page)) page = cur.pages[Math.min(cur.pages.length, Math.max(1, pageNo)) - 1].id;
   pageNo = cur.pages.findIndex(p => p.id === page) + 1;
@@ -194,11 +227,13 @@ function drawPages() {
   world.prepend(f); if (!$('over').hidden) drawOver();
 }
 const at = e => { const s = spots.get(e.p); return [s.x + e.x, s.y + e.y]; };
-function pageAt(x) { let best = null, bd = 1e9; spots.forEach((s, id) => { const d = Math.max(s.x - x, x - s.x - s.w, 0); if (d < bd) { bd = d; best = id; } }); return best; }
+function pageAt(x) { let best = null, bd = 1e9; spots.forEach((s, id) => { if (id === MAIN) return; const d = Math.max(s.x - x, x - s.x - s.w, 0); if (d < bd) { bd = d; best = id; } }); return best; }
+const surface = x => page === MAIN ? MAIN : pageAt(x);
 // Rahmen und Schrift gemeinsam vergrößern
 function scale(e, was, f) { const fs = was.fs || 17; f = clamp(f, 8 / fs, 200 / fs); e.fs = fs * f; if (was.w) e.w = was.w * f; if (was.h) e.h = was.h * f; }
 // Element der Seite geben, auf der es liegt, und ganz darauf halten
 function rehome(e) {
+  if (e.p === MAIN) return style(e); // hat keinen Rand
   const [gx, gy] = at(e), id = pageAt(gx), s = spots.get(id), n = nodes.get(e.id); e.p = id;
   if (e.w) e.w = Math.min(e.w, s.w - 16); if (e.h) e.h = Math.min(e.h, s.h - 16);
   if (e.type === 'emoji') e.size = Math.min(e.size, s.w * .7); e.x = gx - s.x; e.y = gy - s.y; style(e);
@@ -207,7 +242,7 @@ function rehome(e) {
   e.x = clamp(e.x, w, s.w - w); e.y = clamp(e.y, h, s.h - h); style(e);
 }
 function addPage(after = page) { // rechts daneben
-  finishEdit(); setTool(null); select(null); const i = cur.pages.findIndex(p => p.id === after), p = { id: Store.id(), land: cur.pages[i].land, ext: 0 };
+  finishEdit(); setTool(null); select(null); if (after === MAIN) after = cur.pages.at(-1).id; const i = cur.pages.findIndex(p => p.id === after), p = { id: Store.id(), land: cur.pages[i].land, ext: 0 };
   cur.pages.splice(i + 1, 0, p); commit(); draw(); showOver(false); flip(p.id);
 }
 $('newPage').onclick = () => addPage();
@@ -221,7 +256,8 @@ function showOver(on) { $('over').hidden = !on; board.classList.toggle('overview
 function drawOver() {
   const d = structuredClone(cur); for (const e of d.els) { const n = nodes.get(e.id); if (n) { e.mw = n.offsetWidth; e.mh = n.offsetHeight; } }
   const add = mk('div', 'item add'), ab = mk('button', 'open'), ap = mk('span', 'pic'); ap.append(icon('plus')); ab.append(ap, mk('span', 'nm', 'Neue Seite')); ab.onclick = () => addPage(cur.pages.at(-1).id); add.append(ab);
-  $('over').replaceChildren(...cur.pages.map((p, i) => {
+  const mw = mk('div', 'item' + (page === MAIN ? ' now' : '')), mo = mk('button', 'open'), mp = mk('span', 'pic free'); mp.append(thumb(d, MAIN)); mo.append(mp, mk('span', 'nm', 'Hauptseite')); mo.onclick = () => { showOver(false); showPage(MAIN); }; mw.append(mo);
+  $('over').replaceChildren(mw, ...cur.pages.map((p, i) => {
     const w = mk('div', 'item' + (p.id === page ? ' now' : '')), o = mk('button', 'open'), pic = mk('span', 'pic'), m = mk('button', 'icon more');
     pic.append(thumb(d, p.id)); o.append(pic, mk('span', 'nm', `Seite ${i + 1}`)); o.onclick = () => { showOver(false); showPage(p.id); };
     m.setAttribute('aria-label', `Seite ${i + 1}: Format und mehr`); m.append(icon('more')); m.onclick = () => pageMenu(p.id); w.append(o, m); return w;
@@ -249,10 +285,10 @@ function pageMenu(id) {
 
 function draw() {
   nodes.forEach(n => n.remove()); nodes.clear(); drawPages();
-  cur.els.forEach(addNode); drawWires(); drawBar(); state();
+  cur.els.forEach(addNode); drawWires(); group.forEach(id => el(id) || group.delete(id)); drawGroup(); state(); if (!tray.hidden) drawTray();
 }
 function addNode(e) {
-  const n = mk('div', 'el ' + e.type); n.dataset.id = e.id;
+  const n = mk('div', 'el ' + e.type + (e.p === MAIN ? ' free' : '')); n.dataset.id = e.id;
   n.append(e.type === 'text' ? mk('div', 't', e.text) : mk('span', 'c', e.char), mk('div', 'grip'), ...(e.type === 'text' ? [mk('div', 'side')] : []));
   nodes.set(e.id, n); world.append(n); style(e); return n;
 }
@@ -278,7 +314,7 @@ function wire(g, kind, [x1, y1, x2, y2], plain) {
 }
 function drawWires(draft) {
   const bx = new Map(cur.els.map(e => [e.id, box(e)]));
-  wires.replaceChildren(...cur.links.map(l => { const g = sv('g', { 'data-wire': l.id, class: sel === l.id ? 'sel' : '' }); wire(g, l.kind, ends(bx.get(l.a), bx.get(l.b))); return g; }));
+  wires.replaceChildren(...cur.links.filter(l => shown(el(l.a))).map(l => { const g = sv('g', { 'data-wire': l.id, class: sel === l.id ? 'sel' : '' }); wire(g, l.kind, ends(bx.get(l.a), bx.get(l.b))); return g; }));
   if (draft) { const a = bx.get(draft.a), b = draft.b ? bx.get(draft.b) : null, g = sv('g', { class: 'draft' }); wire(g, tool, b ? ends(a, b) : [...edge(a, draft.x - a.x, draft.y - a.y), draft.x, draft.y], true); wires.append(g); }
 }
 function place() {
@@ -286,14 +322,24 @@ function place() {
   world.style.setProperty('--k', view.k);
 }
 const toWorld = (cx, cy) => { const r = stage.getBoundingClientRect(); return [(cx - r.left - view.x) / view.k, (cy - r.top - view.y) / view.k]; };
-function zoomAt(cx, cy, k) { const r = stage.getBoundingClientRect(), [wx, wy] = toWorld(cx, cy); view.k = clamp(k, .3, 4); view.x = cx - r.left - wx * view.k; view.y = cy - r.top - wy * view.k; bound(); place(); }
+function zoomAt(cx, cy, k) { const r = stage.getBoundingClientRect(), [wx, wy] = toWorld(cx, cy); view.k = clamp(k, page === MAIN ? .05 : .3, 4); view.x = cx - r.left - wx * view.k; view.y = cy - r.top - wy * view.k; bound(); place(); }
 function limits() { // erlaubter Bereich für die gezeigte Seite
+  if (page === MAIN) return { x: [-Infinity, Infinity], y: [-Infinity, Infinity] };
   const s = spots.get(page), W = stage.clientWidth, H = stage.clientHeight, k = view.k, mid = W / 2 - (s.x + s.w / 2) * k;
   return { x: s.w * k + 24 <= W + 1 ? [mid, mid] : [W - 12 - (s.x + s.w) * k, 12 - s.x * k], y: [Math.min(46, H - s.h * k - 140), 46] };
 }
 function bound(only) { const l = limits(); if (only !== 'y') view.x = clamp(view.x, ...l.x); view.y = clamp(view.y, ...l.y); }
+function showMain(whole) {
+  setLasso(false);
+  if (page !== MAIN && !cur.els.some(e => e.p === MAIN) && cur.els.length) showTray(true); // noch leer: gleich zeigen, was man hineinziehen kann
+  page = MAIN; board.classList.add('onmain'); if (!mainAt) try { mainAt = JSON.parse(localStorage.getItem('mindmap:main:' + cur.id)); } catch {}
+  const W = stage.clientWidth, H = stage.clientHeight; let c = mainAt;
+  if (whole || !(c?.k > 0)) { const r = around(cur.els.filter(e => e.p === MAIN).map(box)); c = { x: r.x + r.w / 2, y: r.y + r.h / 2, k: Math.min(1, (W - 60) / (r.w || 1), (H - 170) / (r.h || 1)) }; }
+  const k = clamp(c.k, .05, 4); view = { k, x: W / 2 - c.x * k, y: H / 2 - c.y * k }; place(); saveView(); drawWires(); drawBar();
+}
 function showPage(id, whole) {
-  cancelAnimationFrame(glide); page = id; pageNo = cur.pages.findIndex(p => p.id === id) + 1; const s = spots.get(id), W = stage.clientWidth, H = stage.clientHeight; let k = Math.min((W - 24) / s.w, 1.25); if (whole) k = Math.min(k, (H - 190) / s.h);
+  cancelAnimationFrame(glide); if (id === MAIN) return showMain(whole); setLasso(false);
+  const back = page === MAIN || board.classList.contains('onmain'); if (page === MAIN) saveView(); board.classList.remove('onmain'); showTray(false); page = id; if (back) drawWires(); pageNo = cur.pages.findIndex(p => p.id === id) + 1; const s = spots.get(id), W = stage.clientWidth, H = stage.clientHeight; let k = Math.min((W - 24) / s.w, 1.25); if (whole) k = Math.min(k, (H - 190) / s.h);
   view = { k: clamp(k, .1, 4), x: 0, y: 46 }; bound(); place(); saveView(); drawBar();
 }
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -301,20 +347,57 @@ function animate(to) {
   cancelAnimationFrame(glide); const from = view, t0 = performance.now(), D = calm.matches ? 1 : 260;
   (function f(t) { if (!cur) return; const q = clamp((t - t0) / D, 0, 1), e = 1 - (1 - q) ** 3; view = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, k: from.k + (to.k - from.k) * e }; place(); if (q < 1) glide = requestAnimationFrame(f); })(t0);
 }
-function flip(id) { hideCtx(); if (sel && el(sel)) select(null); const from = view; showPage(id); const to = view; view = from; animate(to); }
-const beside = d => cur.pages[cur.pages.findIndex(p => p.id === page) + d]?.id;
+function flip(id) { hideCtx(); if (sel && el(sel)) select(null); if (id === MAIN || page === MAIN) { setTool(null); showPage(id); if (!calm.matches) world.animate({ opacity: [0, 1] }, 200); return; } const from = view; showPage(id); const to = view; view = from; animate(to); }
+const beside = d => [MAIN, ...cur.pages.map(p => p.id)][cur.pages.findIndex(p => p.id === page) + 1 + d]; // Hauptseite steht ganz vorne
 $('fit').onclick = () => { finishEdit(); showPage(page, true); };
 
-function select(id) { sel = id; nodes.forEach((n, k) => n.classList.toggle('sel', k === id)); drawWires(); drawBar(); }
+function select(id) { if (id) setLasso(false); sel = id; nodes.forEach((n, k) => n.classList.toggle('sel', k === id)); drawWires(); drawBar(); }
+/* Lasso: solange es an ist, gilt group statt sel */
+let lasso = false; const group = new Set();
+function setLasso(on) {
+  if (on) { finishEdit(); setTool(null); select(null); } else if (!lasso) return;
+  lasso = on; group.clear(); stage.classList.toggle('lassoing', on); $('lasso').setAttribute('aria-pressed', on); drawGroup();
+}
+function setGroup(ids) { if (!lasso) setLasso(true); group.clear(); ids.forEach(id => group.add(id)); drawGroup(); }
+function drawGroup() { nodes.forEach((n, id) => n.classList.toggle('grp', group.has(id))); drawBar(); }
+const members = () => [...group].map(el);
+$('lasso').onclick = () => setLasso(!lasso);
+const probe = document.createElement('canvas').getContext('2d');
+function caught(pts) { // liegt mindestens die Hälfte der Form in der gezogenen Linie?
+  const path = new Path2D('M' + pts.map(p => p.join(' ')).join('L') + 'Z');
+  return cur.els.filter(shown).filter(e => {
+    const b = box(e); let all = 0, hit = 0;
+    for (let i = -4; i < 5; i++) for (let j = -4; j < 5; j++) { const u = i / 9, v = j / 9; if (b.shape === 'oval' && u * u + v * v > .25) continue; all++; if (probe.isPointInPath(path, b.x + u * b.mw, b.y + v * b.mh)) hit++; }
+    return hit * 2 >= all;
+  }).map(e => e.id);
+}
+// Gruppe als Ganzes auf ein Blatt setzen, Abstände bleiben; fit verkleinert, was nicht draufpasst
+function settleGroup(els, fit) {
+  if (els[0].p === MAIN) return els.forEach(style);
+  let r = around(els.map(box)); const id = pageAt(r.x + r.w / 2), s = spots.get(id), f = fit ? Math.min(1, (s.w - 20) / r.w, (s.h - 20) / r.h) : 1, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  if (f < 1) {
+    for (const e of els) { const [x, y] = at(e); e.p = id; e.x = cx + (x - cx) * f - s.x; e.y = cy + (y - cy) * f - s.y; if (e.type === 'emoji') e.size = Math.max(24, e.size * f); else scale(e, { ...e }, f); style(e); }
+    r = around(els.map(box));
+  }
+  if (r.w > s.w - 12 || r.h > s.h - 12) return els.forEach(rehome);
+  const dx = clamp(r.x, s.x + 6, s.x + s.w - 6 - r.w) - r.x, dy = clamp(r.y, s.y + 6, s.y + s.h - 6 - r.h) - r.y;
+  for (const e of els) { const [x, y] = at(e); e.p = id; e.x = x - s.x + dx; e.y = y - s.y + dy; style(e); }
+}
 function setTool(t) {
-  tool = t; stage.classList.toggle('linking', !!t);
+  if (t) setLasso(false); tool = t; stage.classList.toggle('linking', !!t);
   document.querySelectorAll('[data-link]').forEach(b => b.setAttribute('aria-pressed', b.dataset.link === t));
   if (cur) { if (t) { finishEdit(); select(null); } else drawBar(); }
 }
 function drawBar() {
   bar.replaceChildren(); const b = (ic, label, fn, on) => { const x = mk('button', 'icon'); x.setAttribute('aria-label', label); x.title = label; if (on != null) x.setAttribute('aria-pressed', on); x.append(icon(ic)); x.onclick = fn; bar.append(x); };
   const e = sel && el(sel), l = sel && cur.links.find(x => x.id === sel);
-  if (tool) bar.append(mk('p', '', cur.els.length < 2 ? 'Zum Verbinden brauchst du zwei Elemente.' : 'Von einem Element zum anderen ziehen'));
+  if (lasso && !group.size) bar.append(mk('p', '', 'Eine Linie um die Elemente ziehen'));
+  else if (lasso) {
+    bar.append(mk('p', 'many', group.size + ' ausgewählt')); b('cut', 'Ausschneiden', () => copy(true)); b('copy', 'Kopieren', () => copy());
+    if (page !== MAIN) b('main', 'Auf die Hauptseite kopieren', () => { putBeside(members().map(e => { const [x, y] = at(e); return { ...measured(e), x, y }; })); toast('Auf die Hauptseite kopiert'); });
+    b('del', 'Löschen', remove);
+  }
+  else if (tool) bar.append(mk('p', '', cur.els.filter(shown).length < 2 ? 'Zum Verbinden brauchst du zwei Elemente.' : 'Von einem Element zum anderen ziehen'));
   else if (e) {
     if (e.type === 'text') for (const [s, t] of [['rect', 'Eckiger Rahmen'], ['oval', 'Ovaler Rahmen']]) b(s, t, () => { e.shape = s; style(e); if (!editing) commit(); drawWires(); drawBar(); }, e.shape === s);
     if (!editing) { b('pen', 'Bearbeiten', () => edit(e.id)); b('copy', 'Duplizieren', () => { const c = { ...e, id: Store.id(), x: e.x + 30, y: e.y + 30 }; cur.els.push(c); addNode(c); rehome(c); commit(); select(c.id); }); }
@@ -324,21 +407,25 @@ function drawBar() {
     if (l.kind === 'arrow') b('flip', 'Richtung umkehren', () => { [l.a, l.b] = [l.b, l.a]; commit(); drawWires(); });
     b('del', 'Löschen', remove);
   }
+  else if (page === MAIN) {
+    const t = mk('button', 'put', 'Einfügen'), c = mk('button', 'count', 'Hauptseite'); t.prepend(icon('tray')); t.setAttribute('aria-pressed', !tray.hidden); t.title = 'Elemente von den Seiten einfügen'; t.onclick = () => { showTray(tray.hidden); drawBar(); };
+    c.setAttribute('aria-label', 'Hauptseite, alle Seiten zeigen'); c.onclick = () => showOver(true); bar.append(t, c); b('next', 'Zu Seite 1', () => flip(beside(1)));
+  }
   else { // Blättern
     const i = cur.pages.findIndex(p => p.id === page), c = mk('button', 'count', `${i + 1} / ${cur.pages.length}`); c.setAttribute('aria-label', `Seite ${i + 1} von ${cur.pages.length}, alle Seiten zeigen`); c.onclick = () => showOver(true);
-    b('back', 'Vorige Seite', () => flip(beside(-1))); bar.lastChild.disabled = !i; bar.append(c);
+    b(i ? 'back' : 'main', i ? 'Vorige Seite' : 'Zur Hauptseite', () => flip(beside(-1))); bar.append(c);
     if (i < cur.pages.length - 1) b('next', 'Nächste Seite', () => flip(beside(1))); else b('plus', 'Neue Seite', () => addPage());
   }
   bar.hidden = !bar.childNodes.length;
 }
 bar.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); }); // Tastatur offen lassen
 function remove() {
-  const id = sel; if (!id) return; if (editing) finishEdit(); sel = null;
-  cur.links = cur.links.filter(l => l.id !== id && l.a !== id && l.b !== id); cur.els = cur.els.filter(e => e.id !== id);
-  nodes.get(id)?.remove(); nodes.delete(id); commit(); select(null);
+  const ids = new Set(group.size ? group : sel ? [sel] : []); if (!ids.size) return; if (editing) finishEdit(); sel = null; group.clear();
+  cur.links = cur.links.filter(l => !ids.has(l.id) && !ids.has(l.a) && !ids.has(l.b)); cur.els = cur.els.filter(e => !ids.has(e.id));
+  ids.forEach(id => { nodes.get(id)?.remove(); nodes.delete(id); }); commit(); select(null);
 }
 function create(kind, gx, gy) {
-  finishEdit(); setTool(null); const p = pageAt(gx), s = spots.get(p), x = gx - s.x, y = gy - s.y;
+  finishEdit(); setTool(null); const p = surface(gx), s = spots.get(p), x = gx - s.x, y = gy - s.y;
   const e = kind === 'emoji' ? { id: Store.id(), p, type: 'emoji', char: '🙂', size: 56, x, y } : { id: Store.id(), p, type: 'text', text: '', shape: kind, x, y };
   cur.els.push(e); addNode(e); rehome(e); commit(); edit(e.id);
 }
@@ -367,7 +454,7 @@ function edit(id) {
   drawBar(); reveal();
 }
 let stale = false, lazyT; // Tippen zwischendurch sichern, ohne Undo-Schritte zu erzeugen
-function lazySave() { clearTimeout(lazyT); lazyT = setTimeout(() => { if (cur && editing) { const d = Store.get(cur.id); if (d) Store.save({ ...d, pages: structuredClone(cur.pages), els: structuredClone(cur.els), links: structuredClone(cur.links) }); } }, 600); }
+function lazySave() { clearTimeout(lazyT); lazyT = setTimeout(() => { if (cur && editing) { const d = Store.get(cur.id); if (d) Store.save({ ...d, ...split() }); } }, 600); }
 function finishEdit() {
   if (!editing) return; const id = editing; editing = null; clearTimeout(lazyT); const n = nodes.get(id), e = el(id);
   board.classList.remove('typing');
@@ -384,7 +471,7 @@ function reveal() { // Element über der Tastatur halten
   place();
 }
 const vv = window.visualViewport; let wasW = innerWidth;
-function size() { if (vv && vv.scale <= 1.01) document.documentElement.style.setProperty('--h', vv.height + 'px'); scrollTo(0, 0); reveal(); if (cur && !editing && innerWidth !== wasW) showPage(page); wasW = innerWidth; }
+function size() { if (vv && vv.scale <= 1.01) document.documentElement.style.setProperty('--h', vv.height + 'px'); scrollTo(0, 0); reveal(); if (cur && !editing && innerWidth !== wasW && page !== MAIN) showPage(page); wasW = innerWidth; }
 vv?.addEventListener('resize', size); vv?.addEventListener('scroll', () => scrollTo(0, 0)); size();
 
 /* Zeiger auf der Fläche */
@@ -396,7 +483,9 @@ stage.addEventListener('pointerdown', e => {
   if (ptr.size === 2) { cancelAct(); const [a, b] = [...ptr.values()]; act = { k: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z: view.k, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
   if (ptr.size > 2) return;
   const n = e.target.closest('.el'), w = e.target.closest('[data-wire]'), x = n && el(n.dataset.id);
-  act = { k: e.button === 1 ? 'pan' : tool && x ? 'link' : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: w?.dataset.wire, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
+  act = { k: e.button === 1 ? 'pan' : lasso ? (x && group.has(x.id) ? 'group' : 'lasso') : tool && x ? 'link' : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: w?.dataset.wire, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
+  if (act.k === 'group') act.all = members().map(e => ({ e, x: e.x, y: e.y }));
+  if (act.k === 'lasso') act.pts = [toWorld(e.clientX, e.clientY)];
   if (act.k === 'size' || act.k === 'side') { const b = box(x); act.bw = b.mw; act.bh = b.mh; }
 });
 stage.addEventListener('pointermove', e => {
@@ -408,6 +497,11 @@ stage.addEventListener('pointermove', e => {
   const dx = e.clientX - act.x, dy = e.clientY - act.y;
   if (!act.moved) { if (Math.hypot(dx, dy) < act.slop) return; act.moved = true; if (act.k === 'pan') { const l = limits(); act.up = l.x[0] === l.x[1] && Math.abs(dy) > Math.abs(dx); } if (act.k === 'move' && sel !== act.e.id) select(act.e.id); }
   const k = view.k, x = act.e;
+  if (act.k === 'group') { for (const m of act.all) { m.e.x = m.x + dx / k; m.e.y = m.y + dy / k; style(m.e); } drawWires(); return; }
+  if (act.k === 'lasso') {
+    if (!act.line) { act.line = sv('path', { class: 'lasso', 'stroke-width': 2 / k, 'stroke-dasharray': `${6 / k} ${5 / k}` }); wires.append(act.line); }
+    act.pts.push(toWorld(e.clientX, e.clientY)); act.line.setAttribute('d', 'M' + act.pts.map(p => p.join(' ')).join('L') + 'Z'); return;
+  }
   if (act.k === 'pan') { const { x: ox, y: oy } = view, t = performance.now(), l = limits(), dt = Math.max(4, t - (act.t || t - 16));
     let x = act.up ? act.vx : act.vx + dx; const o = x > l.x[1] ? x - l.x[1] : x < l.x[0] ? x - l.x[0] : 0; if (o && !beside(o < 0 ? 1 : -1)) x -= o * .7; // am Rand zäh
     view.x = x; view.y = act.vy + dy; bound('y'); place(); act.v = .7 * (view.y - oy) / dt + .3 * (act.v || 0); act.h = .7 * (view.x - ox) / dt + .3 * (act.h || 0); act.t = t; }
@@ -423,15 +517,17 @@ stage.addEventListener('pointermove', e => {
 });
 function target(e, not) { // Treffer mit etwas Spielraum für Finger
   const p = 14; let best = null, bd = 1e9;
-  nodes.forEach((n, id) => { if (id === not) return; const r = n.getBoundingClientRect(); if (e.clientX < r.left - p || e.clientX > r.right + p || e.clientY < r.top - p || e.clientY > r.bottom + p) return; const d = Math.hypot(e.clientX - (r.left + r.right) / 2, e.clientY - (r.top + r.bottom) / 2); if (d < bd) { bd = d; best = id; } });
+  nodes.forEach((n, id) => { if (id === not || !shown(el(id))) return; const r = n.getBoundingClientRect(); if (e.clientX < r.left - p || e.clientX > r.right + p || e.clientY < r.top - p || e.clientY > r.bottom + p) return; const d = Math.hypot(e.clientX - (r.left + r.right) / 2, e.clientY - (r.top + r.bottom) / 2); if (d < bd) { bd = d; best = id; } });
   return best;
 }
-function cancelAct() { if (act?.was) { for (const k in act.e) if (!(k in act.was)) delete act.e[k]; Object.assign(act.e, act.was); style(act.e); } nodes.forEach(n => n.classList.remove('aim')); drawWires(); act = null; }
+function cancelAct() { if (act?.all) for (const m of act.all) { m.e.x = m.x; m.e.y = m.y; style(m.e); } else if (act?.was) { for (const k in act.e) if (!(k in act.was)) delete act.e[k]; Object.assign(act.e, act.was); style(act.e); } nodes.forEach(n => n.classList.remove('aim')); drawWires(); act = null; }
 function up(e) {
   if (!ptr.delete(e.pointerId) || !act) return; const a = act; setTimeout(settle);
   if (a.k === 'pinch') { act = null; const r = [...ptr.values()][0]; if (r) act = { k: 'pan', x: r[0], y: r[1], vx: view.x, vy: view.y, moved: true, slop: 0 }; else saveView(); return; }
   if (e.type === 'pointercancel') return cancelAct();
   act = null;
+  if (a.moved && a.k === 'lasso') { drawWires(); return setGroup(caught(a.pts)); }
+  if (a.moved && a.k === 'group') { settleGroup(members()); drawWires(); commit(); return; }
   if (a.k === 'link') {
     nodes.forEach(n => n.classList.remove('aim'));
     if (a.moved && a.to) {
@@ -448,12 +544,13 @@ function up(e) {
       const fast = performance.now() - (a.t || 0) < 80 && Math.abs(a.h) > .3 && Math.sign(a.h) === Math.sign(o), to = (Math.abs(o) > Math.min(W * .25, 220) || (fast && Math.abs(o) > 14)) && beside(o < 0 ? 1 : -1);
       if (to) return flip(to); const from = { ...view }; bound(); const back = view; view = from; return animate(back);
     }
-    let v = performance.now() - (a.t || 0) < 60 && e.pointerType === 'touch' ? a.v * 16 : 0; // Ausrollen wie beim Scrollen
-    (function roll() { if (!cur || Math.abs(v) < .4) return cur && saveView(); const y = view.y; view.y += v; v *= .96; bound(); place(); if (view.y === y) v = 0; glide = requestAnimationFrame(roll); })(); return;
+    let v = performance.now() - (a.t || 0) < 60 && e.pointerType === 'touch' ? a.v * 16 : 0, h = v && page === MAIN ? a.h * 16 : 0; // Ausrollen wie beim Scrollen
+    (function roll() { if (!cur || Math.hypot(v, h) < .4) return cur && saveView(); const y = view.y; view.x += h; view.y += v; v *= .96; h *= .96; bound(); place(); if (view.y === y) v = 0; glide = requestAnimationFrame(roll); })(); return;
   }
   if (a.k === 'size' || a.k === 'side') return;
   const id = a.e?.id || a.w || '', now = performance.now(), two = !tool && tap.id === id && now - tap.t < 380 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
   tap = two ? { t: 0 } : { t: now, id, x: e.clientX, y: e.clientY };
+  if (lasso && !(two && !a.e)) { if (!a.e) return setLasso(false); if (!group.delete(a.e.id)) group.add(a.e.id); return drawGroup(); }
   if (two && !a.w) return menuAt(a.e?.id, e.clientX, e.clientY);
   if (a.e) select(a.e.id);
   else if (a.w && !tool) select(a.w);
@@ -466,30 +563,35 @@ stage.addEventListener('contextmenu', e => { // Rechtsklick auf dem Mac
 
 /* Ausschneiden, Kopieren, Einsetzen */
 const CLIP = 'mindmap:clip', ctx = $('ctx'); let clip = null, mouse = null, pasteT;
-const getClip = () => { if (!clip) try { clip = JSON.parse(localStorage.getItem(CLIP)); } catch {} return clip; };
+// els mit Lage auf der Fläche, links untereinander, outer: beim Ausschneiden gelöste Verbindungen nach außen
+const getClip = () => { if (!clip) try { const c = JSON.parse(localStorage.getItem(CLIP)); clip = c?.el ? { els: [c.el], links: [], outer: c.links, text: c.text, book: c.book } : c; } catch {} return clip; };
 function copy(cut) {
-  const e = sel && el(sel); if (!e) return false;
-  clip = { el: structuredClone(e), text: e.text ?? e.char, book: cur.id, links: cut ? cur.links.filter(l => l.a === e.id || l.b === e.id) : [] };
+  const es = group.size ? members() : sel && el(sel) ? [el(sel)] : []; if (!es.length) return false; const ids = new Set(es.map(e => e.id));
+  clip = structuredClone({ els: es.map(e => { const [x, y] = at(e); return { ...measured(e), x, y }; }), text: es.map(e => e.text ?? e.char).join('\n'), book: cur.id,
+    links: cur.links.filter(l => ids.has(l.a) && ids.has(l.b)), outer: cut ? cur.links.filter(l => ids.has(l.a) !== ids.has(l.b)) : [] });
   try { localStorage.setItem(CLIP, JSON.stringify(clip)); } catch {}
   navigator.clipboard?.writeText(clip.text).catch(() => {}); // damit es auch in anderen Apps geht
-  if (cut) remove(); else toast('Kopiert'); return true;
+  if (cut) { remove(); setLasso(false); } else toast('Kopiert'); return true;
 }
 function paste(gx, gy, text) {
   const c = getClip(); if (text == null && !c) return; finishEdit(); setTool(null);
-  const p = pageAt(gx), s = spots.get(p), e = text == null ? { ...structuredClone(c.el), id: Store.id() } : { id: Store.id(), type: 'text', text, shape: 'rect' };
-  Object.assign(e, { p, x: gx - s.x, y: gy - s.y }); cur.els.push(e); addNode(e); rehome(e);
+  const p = surface(gx), s = spots.get(p), src = text == null ? c.els : [{ id: '', type: 'text', text, shape: 'rect', x: 0, y: 0 }], r = around(src), ids = new Map(src.map(e => [e.id, Store.id()]));
+  const add = src.map(e => ({ ...structuredClone(e), id: ids.get(e.id), p, x: gx - s.x + e.x - r.x - r.w / 2, y: gy - s.y + e.y - r.y - r.h / 2 }));
+  cur.els.push(...add); add.forEach(addNode); if (add.length > 1) settleGroup(add, true); else rehome(add[0]);
+  if (text == null) cur.links.push(...c.links.map(l => ({ ...l, id: Store.id(), a: ids.get(l.a), b: ids.get(l.b) })));
   // Ausgeschnittenes behält auf derselben Seite seine Verbindungen
-  if (text == null && c.book === cur.id) { for (const l of c.links) { const o = l.a === c.el.id ? l.b : l.a; if (el(o)?.p === e.p) cur.links.push({ ...l, id: Store.id(), a: l.a === o ? o : e.id, b: l.b === o ? o : e.id }); } c.links = []; try { localStorage.setItem(CLIP, JSON.stringify(c)); } catch {} }
-  commit(); select(e.id);
+  if (text == null && c.book === cur.id) { for (const l of c.outer) { const o = ids.has(l.a) ? l.b : l.a; if (el(o)?.p === add[0].p) cur.links.push({ ...l, id: Store.id(), a: ids.get(l.a) || o, b: ids.get(l.b) || o }); } c.outer = []; try { localStorage.setItem(CLIP, JSON.stringify(c)); } catch {} }
+  commit(); drawWires(); if (add.length > 1) setGroup(add.map(e => e.id)); else select(add[0].id);
 }
 function pasteHere(text) { // Tastatur: beim Mauszeiger, sonst in die Mitte
   const r = stage.getBoundingClientRect(), m = mouse && mouse[0] > r.left && mouse[0] < r.right && mouse[1] > r.top && mouse[1] < r.bottom ? mouse : [r.left + r.width / 2, r.top + r.height * .4];
   paste(...toWorld(...m), text);
 }
 function menuAt(id, cx, cy) {
-  finishEdit(); select(id || null); const [gx, gy] = toWorld(cx, cy), b = (t, fn, off) => { const x = btn(t, () => { hideCtx(); fn(); }, ''); x.setAttribute('role', 'menuitem'); x.disabled = !!off; ctx.append(x); };
+  finishEdit(); const many = id && group.has(id); if (!many) { setLasso(false); select(id || null); } const [gx, gy] = toWorld(cx, cy), b = (t, fn, off) => { const x = btn(t, () => { hideCtx(); fn(); }, ''); x.setAttribute('role', 'menuitem'); x.disabled = !!off; ctx.append(x); };
   ctx.replaceChildren();
-  if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); b('Bearbeiten', () => edit(id)); }
+  if (many) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Löschen', remove); }
+  else if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); b('Bearbeiten', () => edit(id)); }
   else { b('Einsetzen', () => paste(gx, gy), !getClip()); b('Neuer Text', () => create('rect', gx, gy)); }
   ctx.hidden = false; const r = stage.getBoundingClientRect(), w = ctx.offsetWidth, h = ctx.offsetHeight, y = cy - r.top;
   ctx.style.left = clamp(cx - r.left - w / 2, 6, Math.max(6, r.width - w - 6)) + 'px'; ctx.style.top = (y - h - 18 > 6 ? y - h - 18 : y + 24) + 'px';
@@ -505,6 +607,7 @@ addEventListener('paste', e => {
 });
 let wheelT, wh = null;
 function swipe(dx, dy) { // Trackpad: blättert einmal pro Wischer, nur wenn er schon am Rand beginnt
+  if (page === MAIN) { cancelAnimationFrame(glide); view.x -= dx; view.y -= dy; return place(); }
   if (!wh) { const l = limits(); wh = { l: view.x >= l.x[1] - 1, r: view.x <= l.x[0] + 1, sum: 0, done: false }; }
   if (wh.done) return; cancelAnimationFrame(glide);
   if (Math.abs(dx) > Math.abs(dy)) { const x = view.x; view.x -= dx; bound(); wh.sum += dx - (x - view.x); const d = wh.sum > 0 ? 1 : -1; if (Math.abs(wh.sum) > 60 && (d > 0 ? wh.r : wh.l) && beside(d)) { wh.done = true; return flip(beside(d)); } }
@@ -514,15 +617,62 @@ function swipe(dx, dy) { // Trackpad: blättert einmal pro Wischer, nur wenn er 
 stage.addEventListener('wheel', e => {
   e.preventDefault(); const u = e.deltaMode === 1 ? 16 : 1;
   if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, view.k * Math.exp(-clamp(e.deltaY * u, -60, 60) * .01)); else swipe(e.deltaX * u, e.deltaY * u);
-  clearTimeout(wheelT); wheelT = setTimeout(() => { wh = null; }, 160);
+  clearTimeout(wheelT); wheelT = setTimeout(() => { wh = null; if (cur) saveView(); }, 160);
 }, { passive: false });
 let gz = 1; // Trackpad-Zoom in Safari auf dem Mac
 for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => { e.preventDefault(); if (!cur || isTouch) return; if (t === 'gesturestart') gz = view.k; else zoomAt(e.clientX, e.clientY, gz * e.scale); }, { passive: false });
 
+// Freie Stelle in der Mitte der Ansicht
+function vacant() {
+  const r = stage.getBoundingClientRect(), s = spots.get(page), all = page === MAIN; let [x, y] = toWorld(r.left + r.width / 2, r.top + r.height * .4); if (!all) { x = s.x + s.w / 2; y = clamp(y, 60, s.h - 60); }
+  while (cur.els.some(e => { const [a, b] = at(e); return shown(e) && Math.hypot(a - x, b - y) < 24; }) && (all || y < s.h - 60)) { x += 18; y += 28; } return [x, y];
+}
+const overStage = e => { const r = stage.getBoundingClientRect(); return e.clientY > r.top && e.clientY < r.bottom && e.clientX > r.left && e.clientX < r.right; };
+
+/* Hauptseite: Elemente der Seiten einfügen, immer als Kopie */
+function putIn(els, x, y) { // Gruppe mittig auf x/y, Verbindungen untereinander kommen mit
+  finishEdit(); setTool(null); const r = around(els), ids = new Map(els.map(e => [e.id, Store.id()]));
+  const add = els.map(e => ({ ...structuredClone(e), id: ids.get(e.id), p: MAIN, x: e.x - r.x - r.w / 2 + x, y: e.y - r.y - r.h / 2 + y }));
+  cur.links.push(...cur.links.filter(l => ids.has(l.a) && ids.has(l.b)).map(l => ({ ...l, id: Store.id(), a: ids.get(l.a), b: ids.get(l.b) })));
+  cur.els.push(...add); add.forEach(addNode); commit(); select(add.length === 1 ? add[0].id : null);
+}
+function putBeside(els) { // ganze Seite angetippt: rechts neben das Vorhandene
+  const old = cur.els.filter(e => e.p === MAIN); if (!old.length) putIn(els, 0, 0);
+  else { const r = around(old.map(box)), n = around(els); putIn(els, r.x + r.w + 80 + n.w / 2, r.y + r.h / 2); }
+  showPage(MAIN, true);
+}
+const measured = e => { const n = nodes.get(e.id); return n ? { ...e, mw: n.offsetWidth, mh: n.offsetHeight } : e; };
+function showTray(on) { tray.hidden = !on; if (on) drawTray(); }
+function drawTray() {
+  const groups = cur.pages.map((p, i) => [i, p, cur.els.filter(e => e.p === p.id).map(measured).sort((a, b) => a.y - b.y || a.x - b.x)]).filter(g => g[2].length);
+  tray.replaceChildren(...groups.map(([i, p, els]) => {
+    const g = mk('section'), h = mk('h3', '', `Seite ${i + 1}`), all = mk('button', 'chip whole');
+    all.append(paint(sv('svg', { viewBox: `0 0 ${Paper(p).w} ${Paper(p).h}` }), els, cur.links), mk('span', '', 'Ganze Seite')); pull(all, els, () => putBeside(els)); g.append(h, all);
+    for (const e of els) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); pull(c, [e], () => putIn([e], ...vacant())); g.append(c); }
+    return g;
+  }));
+  if (!groups.length) tray.append(mk('p', '', 'Auf den Seiten liegt noch nichts.'));
+}
+function pull(b, els, tapped) { // herausziehen oder antippen; quer dazu scrollt die Leiste (touch-action)
+  let s = null, g = null; const end = () => { s = null; g?.remove(); g = null; };
+  b.addEventListener('pointerdown', e => { if (e.button) return; s = [e.clientX, e.clientY]; });
+  b.addEventListener('pointermove', e => {
+    if (!s) return;
+    if (!g) {
+      if (Math.hypot(e.clientX - s[0], e.clientY - s[1]) < 8) return; b.setPointerCapture(e.pointerId);
+      const r = around(els), k = view.k; g = sv('svg', { viewBox: `${r.x - 4} ${r.y - 4} ${r.w + 8} ${r.h + 8}`, width: (r.w + 8) * k, height: (r.h + 8) * k }); g.id = 'ghost'; paint(g, els, cur.links); document.body.append(g);
+    }
+    g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
+  });
+  b.addEventListener('pointerup', e => { const drag = !!g; end(); if (!drag) return; justDragged = true; setTimeout(() => justDragged = false); if (overStage(e)) putIn(els, ...toWorld(e.clientX, e.clientY)); });
+  b.addEventListener('pointercancel', end);
+  b.onclick = () => { if (!justDragged) tapped(); };
+}
+
 /* Leiste: hineinziehen oder antippen */
 document.querySelectorAll('[data-tool]').forEach(b => {
   const kind = b.dataset.tool; let s = null, g = null;
-  const mid = () => { const r = stage.getBoundingClientRect(), s = spots.get(page); let [, y] = toWorld(0, r.top + r.height * .4), x = s.x + s.w / 2; y = clamp(y, 60, s.h - 60); while (cur.els.some(e => { const [a, b] = at(e); return Math.hypot(a - x, b - y) < 24; }) && y < s.h - 60) { x += 18; y += 28; } create(kind, x, y); };
+  const mid = () => create(kind, ...vacant());
   const end = () => { s = null; g?.remove(); g = null; };
   b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); s = [e.clientX, e.clientY]; b.setPointerCapture(e.pointerId); });
   b.addEventListener('pointermove', e => {
@@ -530,7 +680,7 @@ document.querySelectorAll('[data-tool]').forEach(b => {
     if (!g) { if (Math.hypot(e.clientX - s[0], e.clientY - s[1]) < 8) return; finishEdit(); g = mk('div', kind === 'emoji' ? 'emoji' : 'text ' + kind); g.id = 'ghost'; if (kind === 'emoji') { g.textContent = '🙂'; g.style.fontSize = 56 * view.k + 'px'; } else { g.append(mk('div', 't')); g.style.scale = view.k; } document.body.append(g); }
     g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
   });
-  b.addEventListener('pointerup', e => { if (!s) return; const drag = !!g; end(); if (!drag) return mid(); const r = stage.getBoundingClientRect(); if (e.clientY > r.top && e.clientY < r.bottom && e.clientX > r.left && e.clientX < r.right) create(kind, ...toWorld(e.clientX, e.clientY)); });
+  b.addEventListener('pointerup', e => { if (!s) return; const drag = !!g; end(); if (!drag) return mid(); if (overStage(e)) create(kind, ...toWorld(e.clientX, e.clientY)); });
   b.addEventListener('pointercancel', end);
   b.addEventListener('click', e => { if (e.detail === 0) mid(); }); // Tastatur
 });
@@ -541,14 +691,14 @@ $('title').onclick = () => { finishEdit(); rename(cur); };
 addEventListener('keydown', e => {
   if (!cur || dlg.open) return; const cmd = e.metaKey || e.ctrlKey;
   if (!$('over').hidden) { if (e.key === 'Escape') showOver(false); if (!(cmd && e.key.toLowerCase() === 'z')) return; }
-  if (e.key === 'Escape') { if (!ctx.hidden) hideCtx(); else if (editing) finishEdit(); else if (tool) setTool(null); else select(null); return; }
+  if (e.key === 'Escape') { if (!ctx.hidden) hideCtx(); else if (editing) finishEdit(); else if (lasso) setLasso(false); else if (tool) setTool(null); else select(null); return; }
   if (editing) return;
   if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (cmd && 'cx'.includes(e.key.toLowerCase())) { if (copy(e.key.toLowerCase() === 'x')) e.preventDefault(); }
   else if (cmd && e.key.toLowerCase() === 'v') { clearTimeout(pasteT); pasteT = setTimeout(() => cur && pasteHere(), 120); } // falls der Browser kein paste-Ereignis schickt
   else if (cmd) return;
   else if (!sel && /^(ArrowLeft|ArrowRight|PageUp|PageDown)$/.test(e.key)) { const t = beside(/Right|Down/.test(e.key) ? 1 : -1); if (t) { e.preventDefault(); flip(t); } }
-  else if (sel && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); remove(); }
+  else if ((sel || group.size) && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); remove(); }
   else if (sel && e.key === 'Enter' && el(sel) && !e.target.closest('button')) { e.preventDefault(); edit(sel); }
   else if (e.key.length === 1 && e.key !== ' ' && !e.altKey && sel && el(sel)?.type === 'text') edit(sel); // einfach lostippen
 });
@@ -575,7 +725,7 @@ Store.onChange(d => {
 // Fassung von außen erst zeigen, wenn keine eigene Eingabe läuft
 function settle() {
   if (!stale || !cur || editing || act) return; stale = false; const d = Store.get(cur.id); if (!d) return;
-  cur = structuredClone(d); undoS = []; redoS = []; last = snap(); const was = page; layout(); $('title').textContent = cur.name;
+  cur = join(d); undoS = []; redoS = []; last = snap(); const was = page; layout(); $('title').textContent = cur.name;
   if (!el(sel) && !cur.links.some(l => l.id === sel)) sel = null; const s = sel; draw(); if (s) select(s); if (was !== page) showPage(page);
 }
 
