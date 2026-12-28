@@ -103,6 +103,8 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #tablist{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
 #tablist::-webkit-scrollbar{display:none}
 #tablist button:first-child{position:sticky;left:0;z-index:1;background:var(--bg)}
+#tablist button{display:block;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+#pageName{max-width:calc(100% - 46px);font-size:16px;height:40px;border:1.5px solid var(--ink);border-radius:10px;background:var(--bg);padding:0 11px;flex:none;outline:0}
 #tablist [aria-current]{background:var(--ink)!important;color:var(--bg)}
 #tabs #tabsOn{width:40px;padding:0;justify-content:center;color:var(--soft)}
 /* ausgeblendet: nur der Knopf schwebt noch an derselben Stelle */
@@ -111,12 +113,12 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 .notabs #tabs #tabsOn{position:absolute;top:4px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 2px 8px rgb(0 0 0/.12)}
 @media(max-width:1110px){.notabs .phead:not(.in){padding-left:46px}}
 #overview{margin-left:auto;border:1px solid var(--line)}
-@media(max-width:600px){#tabs{padding:4px 8px}#tabs button{padding:0 9px}#tabs .long{display:none}#tabs #newPage{padding:0 6px}}
+@media(max-width:600px){#tabs{padding:4px 8px}#tabs button{padding:0 9px}#tabs #newPage{padding:0 6px}}
 /* Hauptseite ohne Rand; die Seiten bleiben unsichtbar liegen, damit ihre Maße stimmen */
 .onmain #stage{background:var(--card)}
 .onmain #world :is(.page,.phead,.longer,.el:not(.free)),#board:not(.onmain) .el.free{visibility:hidden;pointer-events:none}
 #over .pic.free{border:1.5px solid var(--soft);border-radius:8px;background:var(--card);overflow:hidden}
-#tray{flex:none;width:248px;position:relative;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--bg);z-index:3}
+#tray{flex:none;width:300px;position:relative;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--bg);z-index:3}
 #tray h2{margin:0;padding:0 14px;font-size:15px;font-weight:650;line-height:48px}
 #trayOn{position:absolute;right:10px;top:4px;width:40px;min-height:40px;padding:0;display:grid;place-items:center;color:var(--soft)}
 #tray.shut{width:0;border:0}#tray.shut>:not(#trayOn){display:none}
@@ -124,18 +126,20 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #chips{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 14px 20px}
 #tray p{color:var(--soft);font-size:14px}
 #tray section{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 0 14px}
-#tray h3{margin:0;font-size:14px;font-weight:400;color:var(--soft)}
+.chiprow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
+.chiprow .chip{max-width:calc(50% - 4px);padding-inline:10px}.chiprow .oval{padding-inline:16px}
 .chip{touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border:1.5px solid var(--ink);padding:6px 14px;max-width:100%;font-size:14px;line-height:1.3;text-align:center;background:var(--card)}
 .chip span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 .chip.oval{border-radius:999px;padding:8px 22px}
 .chip.emoji{border-color:transparent;font-size:30px;padding:0 8px;line-height:1.2}
-.chip.whole{border:1.5px dashed var(--soft);display:flex;align-items:center;gap:10px;padding:6px 12px 6px 8px}
+.chip.whole{border:0;background:var(--hover);display:flex;align-items:center;gap:10px;padding:5px 12px 5px 8px;font-size:15px;font-weight:600;width:100%;text-align:left}
+.chip.whole span{-webkit-line-clamp:1}
 .chip svg{width:64px;height:46px;flex:none;pointer-events:none}
 @media(max-width:700px){.mid{flex-direction:column}
   #tray{width:auto;border-left:0;border-top:1px solid var(--line)}#tray.shut{width:auto;height:0}#tray h2{display:none}
   #trayOn{top:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px))}
   #chips{display:flex;gap:22px;overflow:auto hidden;padding:0 14px calc(8px + env(safe-area-inset-bottom,0px));margin-right:58px}
-  #tray section{flex:none;flex-flow:column wrap;height:152px;align-content:flex-start;padding:8px 0}
+  #tray section{flex:none;height:136px;padding:8px 0}.chip.whole{width:auto;max-width:260px}.chiprow{flex-wrap:nowrap;width:auto}.chiprow .chip{max-width:180px;flex:none}
   .chip{touch-action:pan-x;max-width:180px}.chip span{-webkit-line-clamp:2}}
 #stage.linking{cursor:crosshair}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
@@ -217,7 +221,7 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
 <main class="view" id="board" hidden>
   <header>
     <div class="lead">
-      <button class="icon" id="back" aria-label="Zur Übersicht"><svg class="ic"><use href="#i-back"/></svg></button>
+      <button class="icon" id="back" aria-label="Zu den Notizbüchern"><svg class="ic"><use href="#i-back"/></svg></button>
       <button id="title" title="Umbenennen"></button>
     </div>
     <div id="tools" role="toolbar" aria-label="Elemente">
@@ -241,7 +245,7 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
     <button id="tabsOn" aria-controls="tablist"></button>
     <div id="tablist"></div>
     <button id="newPage" aria-label="Neue Seite" title="Neue Seite"><svg class="ic"><use href="#i-plus"/></svg></button>
-    <button id="overview" aria-pressed="false" aria-label="Alle Seiten" title="Alle Seiten"><svg class="ic"><use href="#i-grid"/></svg><span>Alle<span class="long"> Seiten</span></span></button>
+    <button id="overview" aria-pressed="false" title="Übersicht aller Seiten"><svg class="ic"><use href="#i-grid"/></svg>Übersicht</button>
   </nav>
   <div class="mid">
   <div id="stage">

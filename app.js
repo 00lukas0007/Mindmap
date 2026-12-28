@@ -44,7 +44,7 @@ function drawFinder() {
     const b = mk('button', '', d.name); b.dataset.into = d.id; b.onclick = () => go(d.id ? 'f-' + d.id : ''); c.append(b);
   });
   const q = $('q').value.trim().toLocaleLowerCase('de');
-  const items = q ? Store.all().filter(d => d.name.toLocaleLowerCase('de').includes(q) || [...(d.els || []), ...(d.main?.els || [])].some(e => (e.text || e.char || '').toLocaleLowerCase('de').includes(q))).sort((a, b) => b.updated - a.updated) : kids(here);
+  const items = q ? Store.all().filter(d => d.name.toLocaleLowerCase('de').includes(q) || d.pages?.some(p => p.name?.toLocaleLowerCase('de').includes(q)) || [...(d.els || []), ...(d.main?.els || [])].some(e => (e.text || e.char || '').toLocaleLowerCase('de').includes(q))).sort((a, b) => b.updated - a.updated) : kids(here);
   list.replaceChildren(...items.map(d => {
     const w = mk('div', 'item ' + d.kind), o = mk('button', 'open'), pic = mk('span', 'pic'), n = d.kind === 'folder' ? kids(d.id).length : 0;
     if (d.kind === 'folder') { w.dataset.into = d.id; pic.append(folderPic()); } else pic.append(thumb(d));
@@ -193,7 +193,7 @@ function openBoard(d) {
   let at = ''; try { at = localStorage.getItem('mindmap:at:' + cur.id); } catch {}
   page = at === MAIN || cur.pages.some(p => p.id === at) ? at : cur.pages[0].id; draw(); last = snap(); showPage(page);
 }
-function closeBoard() { if (!cur) return; finishEdit(); setLasso(false); saveView(); showOver(false); showTray(false); cancelAnimationFrame(glide); cur = null; sel = null; setTool(null); board.hidden = true; finder.hidden = false; document.title = 'Mindmap'; }
+function closeBoard() { if (!cur) return; $('pageName')?.blur(); finishEdit(); setLasso(false); saveView(); showOver(false); showTray(false); cancelAnimationFrame(glide); cur = null; sel = null; setTool(null); board.hidden = true; finder.hidden = false; document.title = 'Mindmap'; }
 let mainAt = null; // Mitte und Zoom der Hauptseite
 function saveView() {
   try {
@@ -237,9 +237,9 @@ function drawPages() {
   cur.pages.forEach((p, i) => {
     const s = spots.get(p.id), n = mk('div', 'page'), h = mk('div', 'phead' + (s.k ? ' in' : '')); n.dataset.page = p.id;
     n.style.cssText = `left:${s.l}px;top:${s.y}px;width:${s.w}px;height:${s.h}px`; h.style.cssText = s.k ? `left:${s.l + s.w}px;top:0` : `left:${s.l}px;top:-44px`;
-    const m = mk('button', 'icon pmore'); m.setAttribute('aria-label', `Seite ${i + 1}: Format und mehr`); m.append(icon('more')); m.onclick = () => pageMenu(p.id);
-    const l = mk('button', 'longer' + (s.k ? ' in' : '')); l.setAttribute('aria-label', `Seite ${i + 1} verlängern`); l.title = 'Seite verlängern'; l.append(icon('plus')); l.style.cssText = `left:${s.l + s.w / 2}px;top:${s.h}px`; l.onclick = () => resize(p.id, 1);
-    h.append(mk('span', '', `Seite ${i + 1}`), m); f.append(n, h, l);
+    const m = mk('button', 'icon pmore'); m.setAttribute('aria-label', `${titleOf(p, i)}: Format und mehr`); m.append(icon('more')); m.onclick = () => pageMenu(p.id);
+    const l = mk('button', 'longer' + (s.k ? ' in' : '')); l.setAttribute('aria-label', `${titleOf(p, i)} verlängern`); l.title = 'Seite verlängern'; l.append(icon('plus')); l.style.cssText = `left:${s.l + s.w / 2}px;top:${s.h}px`; l.onclick = () => resize(p.id, 1);
+    h.append(mk('span', '', titleOf(p, i)), m); f.append(n, h, l);
   });
   world.prepend(f); drawTabs(); if (!$('over').hidden) drawOver();
 }
@@ -268,14 +268,24 @@ function resize(id, d) {
   finishEdit(); const p = cur.pages.find(x => x.id === id), h = spots.get(id).h; p.ext = clamp((p.ext || 0) + d, 0, 80); commit(); draw();
   if (id === page) { view.y -= (spots.get(id).h - h) * view.k; bound(); place(); } // das Plus bleibt unter dem Finger
 }
-/* Reiter: Hauptseite und alle Seiten */
+/* Reiter: Hauptseite und alle Seiten. Ein Klick auf den offenen Reiter benennt die Seite */
+const titleOf = (p, i) => p.name || `Seite ${i + 1}`;
+let naming = false;
+function setName(id, v) { const p = cur.pages.find(x => x.id === id); if (!p) return; v = v.trim().slice(0, 60); if (v) p.name = v; else delete p.name; commit(); drawPages(); if (page === MAIN) showTray(true); }
+function nameTab(b, id) {
+  const i = cur.pages.findIndex(p => p.id === id), f = mk('input'); select(null); naming = true; f.id = 'pageName'; f.value = cur.pages[i].name || ''; f.placeholder = `Seite ${i + 1}`; f.maxLength = 60; f.autocomplete = 'off'; f.setAttribute('aria-label', 'Name der Seite');
+  const fit = () => { f.style.width = clamp((f.value || f.placeholder).length + 3, 9, 22) + 'ch'; }, done = ok => { if (!naming) return; naming = false; if (cur) { if (ok) setName(id, f.value); drawTabs(); setTimeout(refit); } };
+  f.oninput = fit; f.onblur = () => done(true); f.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) done(true); else if (e.key === 'Escape') done(false); };
+  fit(); b.replaceWith(f); f.focus(); f.select();
+}
 function drawTabs() {
+  if (naming) return;
   const t = $('tablist'), over = !$('over').hidden, tab = (id, name) => {
     const b = mk('button', '', id === MAIN ? null : name), on = id === page && !over; if (id === MAIN) { b.append(icon('main')); b.title = name; b.setAttribute('aria-label', name); } if (on) b.setAttribute('aria-current', 'page');
-    b.onclick = () => { finishEdit(); if (!$('over').hidden) { showOver(false); showPage(id); } else if (id !== page) flip(id); }; t.append(b);
+    b.onclick = () => { finishEdit(); if (!$('over').hidden) { showOver(false); showPage(id); } else if (id !== page) flip(id); else if (id !== MAIN) nameTab(b, id); }; if (on && id !== MAIN) b.title = 'Zum Umbenennen klicken'; t.append(b);
     if (on) requestAnimationFrame(() => { if (id === MAIN) return; const r = b.getBoundingClientRect(), a = t.firstChild.getBoundingClientRect().right, z = t.getBoundingClientRect().right; if (r.left < a) t.scrollLeft += r.left - a - 2; else if (r.right > z) t.scrollLeft += r.right - z; });
   };
-  const was = t.scrollLeft; t.replaceChildren(); tab(MAIN, 'Hauptseite'); cur.pages.forEach((p, i) => tab(p.id, `Seite ${i + 1}`)); t.scrollLeft = was;
+  const was = t.scrollLeft; t.replaceChildren(); tab(MAIN, 'Hauptseite'); cur.pages.forEach((p, i) => tab(p.id, titleOf(p, i))); t.scrollLeft = was;
 }
 // Reiter ausblenden, die Wahl gilt für alle Notizbücher auf diesem Gerät
 function showTabs(on) {
@@ -291,8 +301,8 @@ function drawOver() {
   const mw = mk('div', 'item' + (page === MAIN ? ' now' : '')), mo = mk('button', 'open'), mp = mk('span', 'pic free'); mp.append(thumb(d, MAIN)); mo.append(mp, mk('span', 'nm', 'Hauptseite')); mo.onclick = () => { showOver(false); showPage(MAIN); }; mw.append(mo);
   $('over').replaceChildren(mw, ...cur.pages.map((p, i) => {
     const w = mk('div', 'item' + (p.id === page ? ' now' : '')), o = mk('button', 'open'), pic = mk('span', 'pic'), m = mk('button', 'icon more');
-    pic.append(thumb(d, p.id)); o.append(pic, mk('span', 'nm', `Seite ${i + 1}`)); o.onclick = () => { showOver(false); showPage(p.id); };
-    m.setAttribute('aria-label', `Seite ${i + 1}: Format und mehr`); m.append(icon('more')); m.onclick = () => pageMenu(p.id); w.append(o, m); return w;
+    pic.append(thumb(d, p.id)); o.append(pic, mk('span', 'nm', titleOf(p, i))); o.onclick = () => { showOver(false); showPage(p.id); };
+    m.setAttribute('aria-label', `${titleOf(p, i)}: Format und mehr`); m.append(icon('more')); m.onclick = () => pageMenu(p.id); w.append(o, m); return w;
   }), add);
 }
 $('overview').onclick = () => showOver($('over').hidden);
@@ -300,6 +310,7 @@ function pageMenu(id) {
   finishEdit(); const i = cur.pages.findIndex(p => p.id === id), p = cur.pages[i], m = mk('div', 'menu'); m.style.marginTop = '12px';
   const act = (t, fn, off, cls = '') => { const b = btn(t, () => { closeDlg(); fn(); }, cls); b.disabled = off; m.append(b); };
   const swap = d => { [cur.pages[i], cur.pages[i + d]] = [cur.pages[i + d], cur.pages[i]]; commit(); draw(); showPage(page); };
+  act('Umbenennen', () => askName('Seite umbenennen', titleOf(p, i), 'Sichern', v => setName(id, v)));
   act('Neue Seite danach', () => addPage(id));
   act('Seite kürzen', () => resize(id, -1), !p.ext || low(id) > spots.get(id).h - Paper(p).base / 4);
   act('Nach links schieben', () => swap(-1), !i); act('Nach rechts schieben', () => swap(1), i === cur.pages.length - 1);
@@ -307,7 +318,7 @@ function pageMenu(id) {
     const gone = new Set(cur.els.filter(e => e.p === id).map(e => e.id)); cur.pages.splice(i, 1);
     cur.els = cur.els.filter(e => !gone.has(e.id)); cur.links = cur.links.filter(l => !gone.has(l.a) && !gone.has(l.b)); sel = null; commit(); draw(); showPage(page); toast('Seite gelöscht', 'Rückgängig', () => cur && undo());
   }, cur.pages.length === 1, 'danger');
-  openDlg('Seite ' + (i + 1), formatPick(p.land, v => {
+  openDlg(titleOf(p, i), formatPick(p.land, v => {
     closeDlg(); if (p.land === v) return; const a = Paper(p); p.land = v; const b = Paper(p);
     cur.els.filter(e => e.p === id).forEach(e => { e.x *= b.w / a.w; e.y *= b.h / a.h; });
     draw(); cur.els.filter(e => e.p === id).forEach(rehome); drawWires(); commit(); showPage(page); if (!$('over').hidden) drawOver();
@@ -500,7 +511,7 @@ function size() { if (vv && vv.scale <= 1.01) document.documentElement.style.set
 const stretched = () => stage.clientWidth && (stage.clientWidth !== frame.W || stage.clientHeight !== frame.H);
 function arrange() { drawPages(); cur.els.forEach(style); drawWires(); }
 function refit() {
-  if (!cur || editing || act || dlg.open || !stretched()) return;
+  if (!cur || editing || naming || act || dlg.open || !stretched()) return;
   const y = view.y / view.k; arrange(); if (page === MAIN) return; const g = new Set(group); showPage(page); view.y = y * view.k; bound(); place(); if (g.size) setGroup(g);
 }
 new ResizeObserver(refit).observe(stage); dlg.addEventListener('close', refit);
@@ -674,6 +685,17 @@ function putBeside(els) { // ganze Seite angetippt: rechts neben das Vorhandene
   else { const r = around(old.map(box)), n = around(els); putIn(els, r.x + r.w + 80 + n.w / 2, r.y + r.h / 2); }
   showPage(MAIN, true);
 }
+// Einzeln angetippt: nebeneinander in Reihen, wo im sichtbaren Bereich Platz ist
+function putNext(e) {
+  const r = stage.getBoundingClientRect(), pad = 24, [L, T] = toWorld(r.left + 24, r.top + 24), [R, B] = toWorld(r.right - 24, r.bottom - 84), { w, h } = dims(e), row = Math.max(h, 100);
+  const old = cur.els.filter(x => x.p === MAIN).map(box); let x = L + w / 2, y = T + row / 2, low = 0;
+  for (let n = 0; n < 5000; n++) {
+    const hit = old.find(o => Math.abs(o.x - x) < (o.mw + w) / 2 + pad && Math.abs(o.y - y) < (o.mh + h) / 2 + pad); if (!hit) break;
+    low = low ? Math.min(low, hit.y + hit.mh / 2) : hit.y + hit.mh / 2; x = hit.x + hit.mw / 2 + pad + w / 2 + .5;
+    if (x + w / 2 > R) { x = L + w / 2; y = Math.max(y + 10, low + pad + row / 2); low = 0; }
+  }
+  putIn([e], x, y); if (y + h / 2 > B) showPage(MAIN, true);
+}
 const measured = e => { const n = nodes.get(e.id); return n ? { ...e, mw: n.offsetWidth, mh: n.offsetHeight } : e; };
 function showTray(on) { tray.hidden = !on; if (on) drawTray(); }
 function foldTray(shut) { // eingeklappt schwebt nur noch der Knopf
@@ -683,9 +705,9 @@ $('trayOn').onclick = () => { const shut = !tray.classList.contains('shut'); fin
 function drawTray() {
   const groups = cur.pages.map((p, i) => [i, p, cur.els.filter(e => e.p === p.id).map(measured).sort((a, b) => a.y - b.y || a.x - b.x)]).filter(g => g[2].length);
   $('chips').replaceChildren(...groups.map(([i, p, els]) => {
-    const P = extent(p, els), g = mk('section'), h = mk('h3', '', `Seite ${i + 1}`), all = mk('button', 'chip whole');
-    all.append(paint(sv('svg', { viewBox: `${P.x} 0 ${P.w} ${P.h}` }), els, cur.links), mk('span', '', 'Ganze Seite')); pull(all, els, () => putBeside(els)); g.append(h, all);
-    for (const e of els) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); pull(c, [e], () => putIn([e], ...vacant())); g.append(c); }
+    const P = extent(p, els), g = mk('section'), row = mk('div', 'chiprow'), all = mk('button', 'chip whole');
+    all.append(paint(sv('svg', { viewBox: `${P.x} 0 ${P.w} ${P.h}` }), els, cur.links), mk('span', '', titleOf(p, i))); all.title = 'Ganze Seite einfügen'; pull(all, els, () => putBeside(els)); g.append(all, row);
+    for (const e of els) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); pull(c, [e], () => putNext(e)); row.append(c); }
     return g;
   }));
   if (!groups.length) $('chips').append(mk('p', '', 'Auf den Seiten liegt noch nichts.'));
@@ -726,7 +748,7 @@ $('back').onclick = () => go(Store.get(cur.parent) ? 'f-' + cur.parent : '');
 $('title').onclick = () => { finishEdit(); rename(cur); };
 
 addEventListener('keydown', e => {
-  if (!cur || dlg.open) return; const cmd = e.metaKey || e.ctrlKey;
+  if (!cur || dlg.open || naming) return; const cmd = e.metaKey || e.ctrlKey;
   if (!$('over').hidden) { if (e.key === 'Escape') showOver(false); if (!(cmd && e.key.toLowerCase() === 'z')) return; }
   if (e.key === 'Escape') { if (!ctx.hidden) hideCtx(); else if (editing) finishEdit(); else if (lasso) setLasso(false); else if (tool) setTool(null); else select(null); return; }
   if (editing) return;
@@ -749,7 +771,7 @@ function route() {
   here = d?.kind === 'folder' ? d.id : ''; $('q').value = ''; drawFinder();
 }
 addEventListener('hashchange', route);
-const flush = () => { if (cur) { finishEdit(); saveView(); } };
+const flush = () => { if (cur) { $('pageName')?.blur(); finishEdit(); saveView(); } };
 addEventListener('pagehide', flush); document.addEventListener('visibilitychange', () => document.hidden && flush());
 let redrawT;
 Store.onChange(d => {
