@@ -69,15 +69,21 @@ function around(els) {
   for (const e of els) { const { w, h } = dims(e); a = Math.min(a, e.x - w / 2); b = Math.min(b, e.y - h / 2); c = Math.max(c, e.x + w / 2); d = Math.max(d, e.y + h / 2); }
   return els.length ? { x: a, y: b, w: c - a, h: d - b } : { x: 0, y: 0, w: 0, h: 0 };
 }
+// Was eine Seite mindestens zeigt. Querformat füllt den Bildschirm und wächst auf breiten Schirmen gleichmäßig zu beiden Seiten,
+// darum können Elemente links von 0 oder rechts vom Blatt liegen; andere Geräte zoomen dann so weit heraus, dass alles draufpasst.
+function extent(p, els) {
+  const { w, h, base } = Paper(p), low = Math.max(0, ...els.map(e => e.y + dims(e).h / 2 + 6)); if (!p.land) return { x: 0, w, h, base, low };
+  const half = Math.max(w / 2, ...els.map(e => Math.abs(e.x - w / 2) + dims(e).w / 2 + 6)); return { x: w / 2 - half, w: half * 2, h: Math.max(h, low), base, low };
+}
 // Vorschau: in der Übersicht die erste Seite in Grundgröße, sonst eine ganze Seite oder die Hauptseite
 function thumb(d, pid) {
   if (pid === MAIN) {
     const els = d.els.filter(e => e.p === MAIN), r = around(els), w = Math.max(r.w + 80, 640), h = Math.max(r.h + 80, 480);
     return paint(sv('svg', { viewBox: `${r.x + r.w / 2 - w / 2} ${r.y + r.h / 2 - h / 2} ${w} ${h}` }), els, d.links);
   }
-  const p = d.pages.find(x => x.id === pid) || d.pages[0], P = Paper(p);
-  const s = sv('svg', { viewBox: `-8 -8 ${P.w + 16} ${(pid ? P.h : P.base) + 16}`, preserveAspectRatio: pid ? 'xMidYMid' : 'xMidYMax' }); s.append(sv('rect', { width: P.w, height: P.h, rx: 6, fill: 'var(--card)', stroke: 'var(--soft)', 'stroke-width': 3 }));
-  return paint(s, d.els.filter(e => e.p === p.id), d.links);
+  const p = d.pages.find(x => x.id === pid) || d.pages[0], els = d.els.filter(e => e.p === p.id), P = extent(p, els);
+  const s = sv('svg', { viewBox: `${P.x - 8} -8 ${P.w + 16} ${(pid ? P.h : P.base) + 16}`, preserveAspectRatio: pid ? 'xMidYMid' : 'xMidYMax' }); s.append(sv('rect', { x: P.x, width: P.w, height: P.h, rx: 6, fill: 'var(--card)', stroke: 'var(--soft)', 'stroke-width': 3 }));
+  return paint(s, els, d.links);
 }
 function paint(s, els, links) {
   const m = new Map(els.map(e => [e.id, e]));
@@ -206,11 +212,18 @@ const undo = () => step(undoS, redoS), redo = () => step(redoS, undoS);
 $('undo').onclick = undo; $('redo').onclick = redo;
 function state() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; }
 
-/* Seiten liegen nebeneinander, page ist die gezeigte */
+/* Seiten liegen nebeneinander, page ist die gezeigte.
+   spot: x/y Nullpunkt der Seite, l linke Kante, w/h sichtbare Größe, k Zoom, bei dem sie den Bildschirm füllt (nur Querformat) */
+let frame = { W: 0, H: 0 }; // Größe der Fläche beim letzten Anordnen
 const GAP = 44; let spots = new Map();
 function layout() {
   let x = 0; spots = new Map([[MAIN, { x: 0, y: 0, w: 0, h: 0 }]]);
-  for (const p of cur.pages) { const { w, h } = Paper(p); spots.set(p.id, { x, y: 0, w, h }); x += w + GAP; }
+  frame = { W: stage.clientWidth, H: stage.clientHeight };
+  for (const p of cur.pages) {
+    const P = extent(p, cur.els.filter(e => e.p === p.id)), s = { x, y: 0, l: x, w: P.w, h: P.h };
+    if (p.land) { s.k = Math.min(frame.W / P.w, frame.H / P.base) || 1; s.w = frame.W / s.k; s.h = Math.max(frame.H / s.k + (p.ext || 0) * P.base / 4, P.low); s.x = x + s.w / 2 - Paper(p).w / 2; }
+    spots.set(p.id, s); x += s.w + GAP;
+  }
   if (!spots.has(page)) page = cur.pages[Math.min(cur.pages.length, Math.max(1, pageNo)) - 1].id;
   pageNo = cur.pages.findIndex(p => p.id === page) + 1;
 }
@@ -218,28 +231,28 @@ let pageNo = 1; // merkt sich die Stelle, falls die gezeigte Seite verschwindet
 function drawPages() {
   layout(); world.querySelectorAll('.page,.phead,.longer').forEach(n => n.remove()); const f = document.createDocumentFragment();
   cur.pages.forEach((p, i) => {
-    const s = spots.get(p.id), n = mk('div', 'page'), h = mk('div', 'phead'); n.dataset.page = p.id;
-    n.style.cssText = `left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px`; h.style.cssText = `left:${s.x}px;top:${s.y - 44}px`;
+    const s = spots.get(p.id), n = mk('div', 'page'), h = mk('div', 'phead' + (s.k ? ' in' : '')); n.dataset.page = p.id;
+    n.style.cssText = `left:${s.l}px;top:${s.y}px;width:${s.w}px;height:${s.h}px`; h.style.cssText = s.k ? `left:${s.l + s.w}px;top:0` : `left:${s.l}px;top:-44px`;
     const m = mk('button', 'icon pmore'); m.setAttribute('aria-label', `Seite ${i + 1}: Format und mehr`); m.append(icon('more')); m.onclick = () => pageMenu(p.id);
-    const l = mk('button', 'longer'); l.setAttribute('aria-label', `Seite ${i + 1} verlängern`); l.title = 'Seite verlängern'; l.append(icon('plus')); l.style.cssText = `left:${s.x + s.w / 2}px;top:${s.h}px;margin-top:12px`; l.onclick = () => resize(p.id, 1);
+    const l = mk('button', 'longer' + (s.k ? ' in' : '')); l.setAttribute('aria-label', `Seite ${i + 1} verlängern`); l.title = 'Seite verlängern'; l.append(icon('plus')); l.style.cssText = `left:${s.l + s.w / 2}px;top:${s.h}px`; l.onclick = () => resize(p.id, 1);
     h.append(mk('span', '', `Seite ${i + 1}`), m); f.append(n, h, l);
   });
   world.prepend(f); drawTabs(); if (!$('over').hidden) drawOver();
 }
 const at = e => { const s = spots.get(e.p); return [s.x + e.x, s.y + e.y]; };
-function pageAt(x) { let best = null, bd = 1e9; spots.forEach((s, id) => { if (id === MAIN) return; const d = Math.max(s.x - x, x - s.x - s.w, 0); if (d < bd) { bd = d; best = id; } }); return best; }
+function pageAt(x) { let best = null, bd = 1e9; spots.forEach((s, id) => { if (id === MAIN) return; const d = Math.max(s.l - x, x - s.l - s.w, 0); if (d < bd) { bd = d; best = id; } }); return best; }
 const surface = x => page === MAIN ? MAIN : pageAt(x);
 // Rahmen und Schrift gemeinsam vergrößern
 function scale(e, was, f) { const fs = was.fs || 17; f = clamp(f, 8 / fs, 200 / fs); e.fs = fs * f; if (was.w) e.w = was.w * f; if (was.h) e.h = was.h * f; }
 // Element der Seite geben, auf der es liegt, und ganz darauf halten
 function rehome(e) {
   if (e.p === MAIN) return style(e); // hat keinen Rand
-  const [gx, gy] = at(e), id = pageAt(gx), s = spots.get(id), n = nodes.get(e.id); e.p = id;
+  const [gx, gy] = at(e), id = pageAt(gx), s = spots.get(id), n = nodes.get(e.id), lo = s.l - s.x; e.p = id;
   if (e.w) e.w = Math.min(e.w, s.w - 16); if (e.h) e.h = Math.min(e.h, s.h - 16);
   if (e.type === 'emoji') e.size = Math.min(e.size, s.w * .7); e.x = gx - s.x; e.y = gy - s.y; style(e);
   if (e.type === 'text') for (let i = 0; i < 4; i++) { const f = Math.min((s.w - 12) / n.offsetWidth, (s.h - 12) / n.offsetHeight); if (f >= 1 || (e.fs || 17) <= 8) break; scale(e, e, f); style(e); }
   const w = Math.min(n.offsetWidth / 2 + 6, s.w / 2), h = Math.min(n.offsetHeight / 2 + 6, s.h / 2);
-  e.x = clamp(e.x, w, s.w - w); e.y = clamp(e.y, h, s.h - h); style(e);
+  e.x = clamp(e.x, lo + w, lo + s.w - w); e.y = clamp(e.y, h, s.h - h); style(e);
 }
 function addPage(after = page) { // rechts daneben
   finishEdit(); setTool(null); select(null); if (after === MAIN) after = cur.pages.at(-1).id; const i = cur.pages.findIndex(p => p.id === after), p = { id: Store.id(), land: cur.pages[i].land, ext: 0 };
@@ -248,8 +261,8 @@ function addPage(after = page) { // rechts daneben
 $('newPage').onclick = () => addPage();
 const low = id => Math.max(0, ...cur.els.filter(e => e.p === id).map(e => e.y + nodes.get(e.id).offsetHeight / 2)); // unterste Kante
 function resize(id, d) {
-  finishEdit(); const p = cur.pages.find(x => x.id === id), h = Paper(p).h; p.ext = clamp((p.ext || 0) + d, 0, 80); commit(); draw();
-  if (id === page) { view.y -= (Paper(p).h - h) * view.k; bound(); place(); } // das Plus bleibt unter dem Finger
+  finishEdit(); const p = cur.pages.find(x => x.id === id), h = spots.get(id).h; p.ext = clamp((p.ext || 0) + d, 0, 80); commit(); draw();
+  if (id === page) { view.y -= (spots.get(id).h - h) * view.k; bound(); place(); } // das Plus bleibt unter dem Finger
 }
 /* Reiter: Hauptseite und alle Seiten */
 function drawTabs() {
@@ -263,7 +276,7 @@ function drawTabs() {
 // Reiter ausblenden, die Wahl gilt für alle Notizbücher auf diesem Gerät
 function showTabs(on) {
   board.classList.toggle('notabs', !on); const b = $('tabsOn'), t = on ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden'; b.setAttribute('aria-expanded', on); b.setAttribute('aria-label', t); b.title = t;
-  b.replaceChildren(icon(on ? 'fold' : 'unfold')); if (cur) { drawTabs(); bound(); place(); }
+  b.replaceChildren(icon(on ? 'fold' : 'unfold')); if (cur) { drawTabs(); refit(); }
 }
 $('tabsOn').onclick = () => { const on = board.classList.contains('notabs'); finishEdit(); showTabs(on); try { localStorage.setItem('mindmap:tabs', on ? '1' : '0'); } catch {} };
 /* Alle Seiten auf einen Blick */
@@ -284,7 +297,7 @@ function pageMenu(id) {
   const act = (t, fn, off, cls = '') => { const b = btn(t, () => { closeDlg(); fn(); }, cls); b.disabled = off; m.append(b); };
   const swap = d => { [cur.pages[i], cur.pages[i + d]] = [cur.pages[i + d], cur.pages[i]]; commit(); draw(); showPage(page); };
   act('Neue Seite danach', () => addPage(id));
-  act('Seite kürzen', () => resize(id, -1), !p.ext || low(id) > Paper({ ...p, ext: p.ext - 1 }).h);
+  act('Seite kürzen', () => resize(id, -1), !p.ext || low(id) > spots.get(id).h - Paper(p).base / 4);
   act('Nach links schieben', () => swap(-1), !i); act('Nach rechts schieben', () => swap(1), i === cur.pages.length - 1);
   act('Seite löschen', () => {
     const gone = new Set(cur.els.filter(e => e.p === id).map(e => e.id)); cur.pages.splice(i, 1);
@@ -337,11 +350,13 @@ function place() {
   world.style.setProperty('--k', view.k);
 }
 const toWorld = (cx, cy) => { const r = stage.getBoundingClientRect(); return [(cx - r.left - view.x) / view.k, (cy - r.top - view.y) / view.k]; };
-function zoomAt(cx, cy, k) { const r = stage.getBoundingClientRect(), [wx, wy] = toWorld(cx, cy); view.k = clamp(k, page === MAIN ? .05 : .3, 4); view.x = cx - r.left - wx * view.k; view.y = cy - r.top - wy * view.k; bound(); place(); }
+function zoomAt(cx, cy, k) { const r = stage.getBoundingClientRect(), [wx, wy] = toWorld(cx, cy); view.k = clamp(k, floor(), 4); view.x = cx - r.left - wx * view.k; view.y = cy - r.top - wy * view.k; bound(); place(); }
+function floor() { if (page === MAIN) return .05; const s = spots.get(page); return s.k ? Math.min(s.k, stage.clientHeight / s.h) : .3; } // Querformat: nie kleiner als der Bildschirm
 function limits() { // erlaubter Bereich für die gezeigte Seite
   if (page === MAIN) return { x: [-Infinity, Infinity], y: [-Infinity, Infinity] };
-  const s = spots.get(page), W = stage.clientWidth, H = stage.clientHeight, k = view.k, mid = W / 2 - (s.x + s.w / 2) * k;
-  return { x: s.w * k + 24 <= W + 1 ? [mid, mid] : [W - 12 - (s.x + s.w) * k, 12 - s.x * k], y: [Math.min(46, H - s.h * k - 140), 46] };
+  const s = spots.get(page), W = stage.clientWidth, H = stage.clientHeight, k = view.k, mid = W / 2 - (s.l + s.w / 2) * k;
+  if (s.k) return { x: s.w * k <= W + 1 ? [mid, mid] : [W - (s.l + s.w) * k, -s.l * k], y: [Math.min(0, H - s.h * k), 0] };
+  return { x: s.w * k + 24 <= W + 1 ? [mid, mid] : [W - 12 - (s.l + s.w) * k, 12 - s.l * k], y: [Math.min(46, H - s.h * k - 140), 46] };
 }
 function bound(only) { const l = limits(); if (only !== 'y') view.x = clamp(view.x, ...l.x); view.y = clamp(view.y, ...l.y); }
 function showMain(whole) {
@@ -354,8 +369,8 @@ function showMain(whole) {
 }
 function showPage(id, whole) {
   cancelAnimationFrame(glide); if (id === MAIN) return showMain(whole); setLasso(false);
-  const back = page === MAIN || board.classList.contains('onmain'); if (page === MAIN) saveView(); board.classList.remove('onmain'); showTray(false); page = id; if (back) drawWires(); pageNo = cur.pages.findIndex(p => p.id === id) + 1; const s = spots.get(id), W = stage.clientWidth, H = stage.clientHeight; let k = Math.min((W - 24) / s.w, 1.25); if (whole) k = Math.min(k, (H - 190) / s.h);
-  view = { k: clamp(k, .1, 4), x: 0, y: 46 }; bound(); place(); saveView(); drawTabs(); drawBar();
+  const back = page === MAIN || board.classList.contains('onmain'); if (page === MAIN) saveView(); board.classList.remove('onmain'); showTray(false); page = id; if (stretched()) arrange(); else if (back) drawWires(); pageNo = cur.pages.findIndex(p => p.id === id) + 1; const s = spots.get(id), W = stage.clientWidth, H = stage.clientHeight; let k = s.k || Math.min((W - 24) / s.w, 1.25); if (whole) k = Math.min(k, (s.k ? H : H - 190) / s.h);
+  view = { k: clamp(k, .05, 4), x: 0, y: s.k ? 0 : 46 }; bound(); place(); saveView(); drawTabs(); drawBar();
 }
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function animate(to) {
@@ -390,7 +405,7 @@ function settleGroup(els, fit) {
     r = around(els.map(box));
   }
   if (r.w > s.w - 12 || r.h > s.h - 12) return els.forEach(rehome);
-  const dx = clamp(r.x, s.x + 6, s.x + s.w - 6 - r.w) - r.x, dy = clamp(r.y, s.y + 6, s.y + s.h - 6 - r.h) - r.y;
+  const dx = clamp(r.x, s.l + 6, s.l + s.w - 6 - r.w) - r.x, dy = clamp(r.y, s.y + 6, s.y + s.h - 6 - r.h) - r.y;
   for (const e of els) { const [x, y] = at(e); e.p = id; e.x = x - s.x + dx; e.y = y - s.y + dy; style(e); }
 }
 function setTool(t) {
@@ -420,7 +435,11 @@ function drawBar() {
   else if (page === MAIN) {
     const t = mk('button', 'put', tray.hidden ? 'Elemente einfügen' : 'Fertig'); t.prepend(icon('tray')); t.title = 'Elemente von den Seiten einfügen'; t.onclick = () => { showTray(tray.hidden); drawBar(); }; bar.append(t);
   }
-  bar.hidden = !bar.childNodes.length;
+  bar.hidden = !bar.childNodes.length; barSpot();
+}
+function barSpot() { // Leiste nach oben, wenn sie die Auswahl unten verdecken würde
+  const ns = (group.size ? [...group] : [sel]).map(id => nodes.get(id)).filter(Boolean), s = stage.getBoundingClientRect(), rs = ns.map(n => n.getBoundingClientRect());
+  bar.classList.toggle('top', rs.length > 0 && Math.max(...rs.map(r => r.bottom)) > s.bottom - 84 && Math.min(...rs.map(r => r.top)) > s.top + 84);
 }
 bar.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); }); // Tastatur offen lassen
 function remove() {
@@ -466,16 +485,24 @@ function finishEdit() {
     n.classList.remove('edit');
     { const t = n.querySelector('.t'); t.oninput = t.onblur = null; t.contentEditable = 'false'; t.blur(); e.text = e.text.trim(); t.textContent = e.text; rehome(e); }
   }
-  getSelection().removeAllRanges(); commit(); drawWires(); drawBar(); setTimeout(settle);
+  getSelection().removeAllRanges(); commit(); drawWires(); drawBar(); bound(); place(); setTimeout(() => { settle(); refit(); });
 }
 function reveal() { // Element über der Tastatur halten
-  const n = editing && nodes.get(editing); if (!n) return; const r = n.getBoundingClientRect(), s = stage.getBoundingClientRect(), low = s.bottom - 76;
+  const n = editing && nodes.get(editing); if (!n) return; const r = n.getBoundingClientRect(), s = stage.getBoundingClientRect(), low = s.bottom - (bar.classList.contains('top') ? 12 : 76);
   if (r.bottom > low) view.y -= Math.min(r.bottom - low, Math.max(0, r.top - s.top - 12)); else if (r.top < s.top + 12) view.y += s.top + 12 - r.top;
   if (r.right > s.right - 12) view.x -= r.right - s.right + 12; else if (r.left < s.left + 12) view.x += s.left + 12 - r.left;
   place();
 }
-const vv = window.visualViewport; let wasW = innerWidth;
-function size() { if (vv && vv.scale <= 1.01) document.documentElement.style.setProperty('--h', vv.height + 'px'); scrollTo(0, 0); reveal(); if (cur && !editing && innerWidth !== wasW && page !== MAIN) showPage(page); wasW = innerWidth; }
+const vv = window.visualViewport;
+function size() { if (vv && vv.scale <= 1.01) document.documentElement.style.setProperty('--h', vv.height + 'px'); scrollTo(0, 0); reveal();  }
+// Fläche hat eine neue Größe: Seiten neu anordnen, Stelle auf der Seite behalten
+const stretched = () => stage.clientWidth && (stage.clientWidth !== frame.W || stage.clientHeight !== frame.H);
+function arrange() { drawPages(); cur.els.forEach(style); drawWires(); }
+function refit() {
+  if (!cur || editing || act || dlg.open || !stretched()) return;
+  const y = view.y / view.k; arrange(); if (page === MAIN) return; const g = new Set(group); showPage(page); view.y = y * view.k; bound(); place(); if (g.size) setGroup(g);
+}
+new ResizeObserver(refit).observe(stage); dlg.addEventListener('close', refit);
 vv?.addEventListener('resize', size); vv?.addEventListener('scroll', () => scrollTo(0, 0)); size();
 
 /* Zeiger auf der Fläche */
@@ -532,7 +559,7 @@ function up(e) {
   if (e.type === 'pointercancel') return cancelAct();
   act = null;
   if (a.moved && a.k === 'lasso') { drawWires(); return setGroup(caught(a.from, a.to)); }
-  if (a.moved && a.k === 'group') { settleGroup(members()); drawWires(); commit(); return; }
+  if (a.moved && a.k === 'group') { settleGroup(members()); drawWires(); commit(); barSpot(); return; }
   if (a.k === 'link') {
     nodes.forEach(n => n.classList.remove('aim'));
     if (a.moved && a.to) {
@@ -543,7 +570,7 @@ function up(e) {
     drawWires(); return;
   }
   if (a.moved) {
-    if (a.k !== 'pan') { rehome(a.e); drawWires(); commit(); return; }
+    if (a.k !== 'pan') { rehome(a.e); drawWires(); commit(); barSpot(); return; }
     const l = limits(), o = view.x > l.x[1] ? view.x - l.x[1] : view.x < l.x[0] ? view.x - l.x[0] : 0, W = stage.clientWidth;
     if (o) { // über den Rand gewischt: blättern oder zurückfedern
       const fast = performance.now() - (a.t || 0) < 80 && Math.abs(a.h) > .3 && Math.sign(a.h) === Math.sign(o), to = (Math.abs(o) > Math.min(W * .25, 220) || (fast && Math.abs(o) > 14)) && beside(o < 0 ? 1 : -1);
@@ -629,7 +656,7 @@ for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEve
 
 // Freie Stelle in der Mitte der Ansicht
 function vacant() {
-  const r = stage.getBoundingClientRect(), s = spots.get(page), all = page === MAIN; let [x, y] = toWorld(r.left + r.width / 2, r.top + r.height * .4); if (!all) { x = s.x + s.w / 2; y = clamp(y, 60, s.h - 60); }
+  const r = stage.getBoundingClientRect(), s = spots.get(page), all = page === MAIN; let [x, y] = toWorld(r.left + r.width / 2, r.top + r.height * .4); if (!all) { x = s.l + s.w / 2; y = clamp(y, 60, s.h - 60); }
   while (cur.els.some(e => { const [a, b] = at(e); return shown(e) && Math.hypot(a - x, b - y) < 24; }) && (all || y < s.h - 60)) { x += 18; y += 28; } return [x, y];
 }
 const overStage = e => { const r = stage.getBoundingClientRect(); return e.clientY > r.top && e.clientY < r.bottom && e.clientX > r.left && e.clientX < r.right; };
@@ -651,8 +678,8 @@ function showTray(on) { tray.hidden = !on; if (on) drawTray(); }
 function drawTray() {
   const groups = cur.pages.map((p, i) => [i, p, cur.els.filter(e => e.p === p.id).map(measured).sort((a, b) => a.y - b.y || a.x - b.x)]).filter(g => g[2].length);
   tray.replaceChildren(...groups.map(([i, p, els]) => {
-    const g = mk('section'), h = mk('h3', '', `Seite ${i + 1}`), all = mk('button', 'chip whole');
-    all.append(paint(sv('svg', { viewBox: `0 0 ${Paper(p).w} ${Paper(p).h}` }), els, cur.links), mk('span', '', 'Ganze Seite')); pull(all, els, () => putBeside(els)); g.append(h, all);
+    const P = extent(p, els), g = mk('section'), h = mk('h3', '', `Seite ${i + 1}`), all = mk('button', 'chip whole');
+    all.append(paint(sv('svg', { viewBox: `${P.x} 0 ${P.w} ${P.h}` }), els, cur.links), mk('span', '', 'Ganze Seite')); pull(all, els, () => putBeside(els)); g.append(h, all);
     for (const e of els) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); pull(c, [e], () => putIn([e], ...vacant())); g.append(c); }
     return g;
   }));
@@ -730,8 +757,8 @@ Store.onChange(d => {
 // Fassung von außen erst zeigen, wenn keine eigene Eingabe läuft
 function settle() {
   if (!stale || !cur || editing || act) return; stale = false; const d = Store.get(cur.id); if (!d) return;
-  cur = join(d); undoS = []; redoS = []; last = snap(); const was = page; layout(); $('title').textContent = cur.name;
-  if (!el(sel) && !cur.links.some(l => l.id === sel)) sel = null; const s = sel; draw(); if (s) select(s); if (was !== page) showPage(page);
+  cur = join(d); undoS = []; redoS = []; last = snap(); const was = page, s0 = spots.get(page); layout(); const s1 = spots.get(page); $('title').textContent = cur.name;
+  if (!el(sel) && !cur.links.some(l => l.id === sel)) sel = null; const s = sel; draw(); if (s) select(s); if (was !== page || s0?.k !== s1.k || s0?.x !== s1.x) showPage(page);
 }
 
 if (Store.empty()) {
