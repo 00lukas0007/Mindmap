@@ -97,9 +97,16 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #tabs .ic{width:20px;height:20px}
 #tablist{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
 #tablist::-webkit-scrollbar{display:none}
+#tablist button:first-child{position:sticky;left:0;z-index:1;background:var(--bg)}
 #tablist [aria-current]{background:var(--ink)!important;color:var(--bg)}
+#tabs #tabsOn{width:40px;padding:0;justify-content:center;color:var(--soft)}
+/* ausgeblendet: nur der Knopf schwebt noch an derselben Stelle */
+.notabs #tabs{position:relative;height:0;padding-block:0;border:0;z-index:7}
+.notabs #tabs>:not(#tabsOn){display:none}
+.notabs #tabs #tabsOn{position:absolute;top:4px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 2px 8px rgb(0 0 0/.12)}
+@media(max-width:1110px){.notabs .phead{padding-left:46px}}
 #overview{margin-left:auto;border:1px solid var(--line)}
-@media(max-width:600px){#tabs{padding:4px 8px}#tabs button{padding:0 10px}}
+@media(max-width:600px){#tabs{padding:4px 8px}#tabs button{padding:0 9px}#tabs .long{display:none}#tabs #newPage{padding:0 6px}}
 /* Hauptseite ohne Rand; die Seiten bleiben unsichtbar liegen, damit ihre Maße stimmen */
 .onmain #stage{background:var(--card)}
 .onmain #world :is(.page,.phead,.longer,.el:not(.free)),#board:not(.onmain) .el.free{visibility:hidden;pointer-events:none}
@@ -213,14 +220,14 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
     <div class="end">
       <button class="icon" id="undo" aria-label="Rückgängig"><svg class="ic"><use href="#i-undo"/></svg></button>
       <button class="icon" id="redo" aria-label="Wiederholen"><svg class="ic"><use href="#i-redo"/></svg></button>
-      <button class="icon" id="tabsOn" aria-controls="tabs"></button>
       <button class="icon" id="fit" aria-label="Alles zeigen"><svg class="ic"><use href="#i-fit"/></svg></button>
     </div>
   </header>
   <nav id="tabs" aria-label="Seiten">
+    <button id="tabsOn" aria-controls="tablist"></button>
     <div id="tablist"></div>
     <button id="newPage" aria-label="Neue Seite" title="Neue Seite"><svg class="ic"><use href="#i-plus"/></svg></button>
-    <button id="overview" aria-pressed="false"><svg class="ic"><use href="#i-grid"/></svg>Alle Seiten</button>
+    <button id="overview" aria-pressed="false" aria-label="Alle Seiten" title="Alle Seiten"><svg class="ic"><use href="#i-grid"/></svg><span>Alle<span class="long"> Seiten</span></span></button>
   </nav>
   <div class="mid">
   <div id="stage">

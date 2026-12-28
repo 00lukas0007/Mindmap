@@ -256,16 +256,16 @@ function drawTabs() {
   const t = $('tablist'), over = !$('over').hidden, tab = (id, name) => {
     const b = mk('button', '', name), on = id === page && !over; if (id === MAIN) b.prepend(icon('main')); if (on) b.setAttribute('aria-current', 'page');
     b.onclick = () => { finishEdit(); if (!$('over').hidden) { showOver(false); showPage(id); } else if (id !== page) flip(id); }; t.append(b);
-    if (on) requestAnimationFrame(() => { const l = b.offsetLeft - t.offsetLeft; if (l < t.scrollLeft + 20 || l + b.offsetWidth > t.scrollLeft + t.clientWidth - 20) t.scrollLeft = l - 40; });
+    if (on) requestAnimationFrame(() => { if (id === MAIN) return; const r = b.getBoundingClientRect(), a = t.firstChild.getBoundingClientRect().right, z = t.getBoundingClientRect().right; if (r.left < a) t.scrollLeft += r.left - a - 2; else if (r.right > z) t.scrollLeft += r.right - z; });
   };
   const was = t.scrollLeft; t.replaceChildren(); tab(MAIN, 'Hauptseite'); cur.pages.forEach((p, i) => tab(p.id, `Seite ${i + 1}`)); t.scrollLeft = was;
 }
 // Reiter ausblenden, die Wahl gilt für alle Notizbücher auf diesem Gerät
 function showTabs(on) {
-  $('tabs').hidden = !on; const b = $('tabsOn'), t = on ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden'; b.setAttribute('aria-expanded', on); b.setAttribute('aria-label', t); b.title = t;
+  board.classList.toggle('notabs', !on); const b = $('tabsOn'), t = on ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden'; b.setAttribute('aria-expanded', on); b.setAttribute('aria-label', t); b.title = t;
   b.replaceChildren(icon(on ? 'fold' : 'unfold')); if (cur) { drawTabs(); bound(); place(); }
 }
-$('tabsOn').onclick = () => { const on = $('tabs').hidden; finishEdit(); showTabs(on); try { localStorage.setItem('mindmap:tabs', on ? '1' : '0'); } catch {} };
+$('tabsOn').onclick = () => { const on = board.classList.contains('notabs'); finishEdit(); showTabs(on); try { localStorage.setItem('mindmap:tabs', on ? '1' : '0'); } catch {} };
 /* Alle Seiten auf einen Blick */
 function showOver(on) { $('over').hidden = !on; board.classList.toggle('overview', on); $('overview').setAttribute('aria-pressed', on); if (cur) drawTabs(); if (on) { finishEdit(); setTool(null); select(null); drawOver(); $('over').querySelector('.now')?.scrollIntoView({ block: 'nearest' }); } }
 function drawOver() {
