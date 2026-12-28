@@ -282,7 +282,7 @@ function drawTabs() {
   if (naming) return;
   const t = $('tablist'), over = !$('over').hidden, tab = (id, name) => {
     const b = mk('button', '', id === MAIN ? null : name), on = id === page && !over; if (id === MAIN) { b.append(icon('main')); b.title = name; b.setAttribute('aria-label', name); } if (on) b.setAttribute('aria-current', 'page');
-    b.onclick = () => { finishEdit(); if (!$('over').hidden) { showOver(false); showPage(id); } else if (id !== page) flip(id); else if (id !== MAIN) nameTab(b, id); }; if (on && id !== MAIN) b.title = 'Zum Umbenennen klicken'; t.append(b);
+    b.onclick = () => { finishEdit(); if (!$('over').hidden) { showOver(false); showPage(id); } else if (id !== page) flip(id); else if (id !== MAIN) nameTab(b, id); else showPage(MAIN, true); }; if (on) b.title = id === MAIN ? 'Alles zeigen' : 'Zum Umbenennen klicken'; t.append(b);
     if (on) requestAnimationFrame(() => { if (id === MAIN) return; const r = b.getBoundingClientRect(), a = t.firstChild.getBoundingClientRect().right, z = t.getBoundingClientRect().right; if (r.left < a) t.scrollLeft += r.left - a - 2; else if (r.right > z) t.scrollLeft += r.right - z; });
   };
   const was = t.scrollLeft; t.replaceChildren(); tab(MAIN, 'Hauptseite'); cur.pages.forEach((p, i) => tab(p.id, titleOf(p, i))); t.scrollLeft = was;
@@ -379,7 +379,10 @@ function showMain(whole) {
   setLasso(false);
   page = MAIN; board.classList.add('onmain'); showTray(true); if (!mainAt) try { mainAt = JSON.parse(localStorage.getItem('mindmap:main:' + cur.id)); } catch {}
   const W = stage.clientWidth, H = stage.clientHeight; let c = mainAt;
-  if (whole || !(c?.k > 0)) { const r = around(cur.els.filter(e => e.p === MAIN).map(box)); c = { x: r.x + r.w / 2, y: r.y + r.h / 2, k: Math.min(1, (W - 60) / (r.w || 1), (H - 170) / (r.h || 1)) }; }
+  const all = cur.els.filter(e => e.p === MAIN).map(box);
+  // Gemerkte Stelle nur, wenn dort etwas zu sehen ist; sonst alles zeigen
+  const seen = c?.k > 0 && (!all.length || all.some(b => Math.abs(b.x - c.x) < (b.mw + W / c.k) / 2 && Math.abs(b.y - c.y) < (b.mh + H / c.k) / 2));
+  if (whole || !seen) { const r = around(all); c = { x: r.x + r.w / 2, y: r.y + r.h / 2, k: Math.min(1, (W - 60) / (r.w || 1), (H - 170) / (r.h || 1)) }; }
   const k = clamp(c.k, .05, 4); view = { k, x: W / 2 - c.x * k, y: H / 2 - c.y * k }; place(); saveView(); drawWires(); drawTabs(); drawBar();
 }
 function showPage(id, whole) {
@@ -394,7 +397,6 @@ function animate(to) {
 }
 function flip(id) { hideCtx(); if (sel && el(sel)) select(null); if (id === MAIN || page === MAIN) { setTool(null); showPage(id); if (!calm.matches) world.animate({ opacity: [0, 1] }, 200); return; } const from = view; showPage(id); const to = view; view = from; animate(to); }
 const beside = d => [MAIN, ...cur.pages.map(p => p.id)][cur.pages.findIndex(p => p.id === page) + 1 + d]; // Hauptseite steht ganz vorne
-$('fit').onclick = () => { finishEdit(); showPage(page, true); };
 
 function select(id) { if (id) setLasso(false); sel = id; nodes.forEach((n, k) => n.classList.toggle('sel', k === id)); drawWires(); drawBar(); }
 /* Lasso: solange es an ist, gilt group statt sel */
