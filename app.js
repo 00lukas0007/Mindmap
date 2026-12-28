@@ -64,7 +64,7 @@ function folderPic() {
 }
 const dims = e => ({ w: e.mw || (e.type === 'emoji' ? e.size * 1.3 : 120), h: e.mh || (e.type === 'emoji' ? e.size * 1.2 : 50) });
 // Startgröße neuer Elemente: auf bildschirmfüllenden Flächen größer, damit sie im Verhältnis so wirken wie auf einem Blatt mit Rand
-const startSize = p => cur.pages.some(x => x.id === p && !x.land) ? { fs: 17, size: 56 } : { fs: 24, size: 80 };
+const startSize = p => cur.pages.some(x => x.id === p && !x.land) ? { fs: 17, size: 56 } : { fs: 24, size: 66 };
 // Strichstärke wächst mit dem Element, normale Größe = 1
 const weight = e => clamp(e.type === 'emoji' ? e.size / 56 : (e.fs || 17) / 17, 1, 2), linkWeight = (a, b) => b ? (weight(a) + weight(b)) / 2 : weight(a);
 // Rahmen um Elemente, w/h kommen aus den gemerkten Maßen
