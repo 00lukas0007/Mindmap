@@ -116,10 +116,10 @@ function extent(p, els) {
   const half = Math.max(w / 2, ...els.map(e => Math.abs(e.x - w / 2) + dims(e).w / 2 + 6)); return { x: w / 2 - half, w: half * 2, h: Math.max(h, low), base, low };
 }
 // Vorschau: in der Übersicht die erste Seite in Grundgröße, sonst eine ganze Seite oder die Hauptseite
-// Gespeichertes Notizbuch samt freien Linien, Farben und Text ohne Rahmen (shape 'bare')
+// Gespeichertes Notizbuch samt freien Linien, Farben, Bögen und Text ohne Rahmen (shape 'bare')
 function flat(d) {
-  if (!d.free) return d; const bare = new Set(d.bare), dye = els => els.map(e => ({ ...e, ...d.tint?.[e.id], ...(bare.has(e.id) && { shape: 'bare' }) }));
-  return { ...d, els: [...dye(d.els), ...d.free.dots.map(e => ({ ...e, type: 'dot' }))], links: [...d.links, ...d.free.links], main: { ...d.main, els: dye(d.main.els) } };
+  if (!d.free) return d; const bare = new Set(d.bare), dye = els => els.map(e => ({ ...e, ...d.tint?.[e.id], ...(bare.has(e.id) && { shape: 'bare' }) })), bow = links => links.map(l => ({ ...l, ...d.wires?.[l.id] }));
+  return { ...d, els: [...dye(d.els), ...d.free.dots.map(e => ({ ...e, type: 'dot' }))], links: bow([...d.links, ...d.free.links]), main: { els: dye(d.main.els), links: bow(d.main.links) } };
 }
 // Farben für Rand (rim, ohne Rahmen die Schrift) und Feld (fill), hell und dunkel stehen sie in index.html. Ohne Farbe bleibt es schwarz-weiß.
 const COLORS = [['red', 'Rot'], ['orange', 'Orange'], ['yellow', 'Gelb'], ['green', 'Grün'], ['blue', 'Blau'], ['purple', 'Lila'], ['gray', 'Grau']];
@@ -128,7 +128,7 @@ const rimOf = e => e.rim ? `var(--rim-${e.rim},var(--ink))` : 'var(--ink)', fill
 function thumb(d, pid) {
   d = flat(d);
   if (pid === MAIN) {
-    const els = d.els.filter(e => e.p === MAIN), r = around(els), w = Math.max(r.w + 80, 640), h = Math.max(r.h + 80, 480);
+    const els = d.els.filter(e => e.p === MAIN), r = around([...els, ...peaks(els, d.links)]), w = Math.max(r.w + 80, 640), h = Math.max(r.h + 80, 480);
     return paint(sv('svg', { viewBox: `${r.x + r.w / 2 - w / 2} ${r.y + r.h / 2 - h / 2} ${w} ${h}` }), els, d.links);
   }
   const p = d.pages.find(x => x.id === pid) || d.pages[0], els = d.els.filter(e => e.p === p.id), P = extent(p, els);
@@ -137,7 +137,7 @@ function thumb(d, pid) {
 }
 function paint(s, els, links) {
   const m = new Map(els.map(e => [e.id, e]));
-  for (const l of links) { if (!m.has(l.a) || !m.has(l.b)) continue; const f = linkWeight(m.get(l.a), m.get(l.b)), g = sv('g', { stroke: 'var(--ink)', 'stroke-width': 2.5 * f, fill: 'var(--ink)' }); wire(g, l.kind, ends(m.get(l.a), m.get(l.b)), true, f); s.append(g); }
+  for (const l of links) { if (!m.has(l.a) || !m.has(l.b)) continue; const f = linkWeight(m.get(l.a), m.get(l.b)), g = sv('g', { stroke: rimOf(l), 'stroke-width': 2.5 * f, fill: rimOf(l) }); wire(g, l.kind, ends(m.get(l.a), m.get(l.b), l.bend), true, f); s.append(g); }
   for (const e of els) {
     if (isDot(e)) continue; const { w, h } = dims(e);
     if (e.type === 'emoji') { const t = sv('text', { x: e.x, y: e.y, 'font-size': e.size, 'text-anchor': 'middle', 'dominant-baseline': 'central' }); t.textContent = e.char; s.append(t); continue; }
@@ -248,12 +248,13 @@ let cur = null, page = '', view = { x: 0, y: 0, k: 1 }, nodes = new Map(), sel =
 const el = id => cur.els.find(e => e.id === id), snap = () => JSON.stringify({ pages: cur.pages, els: cur.els, links: cur.links });
 
 // Im Speicher liegt die Hauptseite getrennt, hier zusammen mit den Seiten in els und links
-function join(d) { const c = flat(structuredClone(d)); c.els.push(...c.main.els); c.links.push(...c.main.links); delete c.main; delete c.free; delete c.tint; delete c.bare; return c; }
+function join(d) { const c = flat(structuredClone(d)); c.els.push(...c.main.els); c.links.push(...c.main.links); delete c.main; delete c.free; delete c.tint; delete c.bare; delete c.wires; return c; }
 function split() {
   const c = structuredClone({ pages: cur.pages, els: cur.els, links: cur.links }), dots = c.els.filter(isDot), ends = new Set(dots.map(e => e.id)), open = c.links.filter(l => ends.has(l.a) || ends.has(l.b));
-  c.els = c.els.filter(e => !isDot(e)); c.links = c.links.filter(l => !open.includes(l)); const tint = {}, bare = []; for (const e of c.els) { if (isBare(e)) { e.shape = 'rect'; bare.push(e.id); } const { rim, fill } = e; delete e.rim; delete e.fill; if (rim || fill) tint[e.id] = { ...(rim && { rim }), ...(fill && { fill }) }; }
+  c.els = c.els.filter(e => !isDot(e)); c.links = c.links.filter(l => !open.includes(l)); const wires = {}; for (const l of [...c.links, ...open]) { const { bend, rim } = l; delete l.bend; delete l.rim; if (bend || rim) wires[l.id] = { ...(bend && { bend }), ...(rim && { rim }) }; }
+  const tint = {}, bare = []; for (const e of c.els) { if (isBare(e)) { e.shape = 'rect'; bare.push(e.id); } const { rim, fill } = e; delete e.rim; delete e.fill; if (rim || fill) tint[e.id] = { ...(rim && { rim }), ...(fill && { fill }) }; }
   const on = new Set(c.els.filter(e => e.p === MAIN).map(e => e.id));
-  return { pages: c.pages, els: c.els.filter(e => !on.has(e.id)), links: c.links.filter(l => !on.has(l.a)), main: { els: c.els.filter(e => on.has(e.id)), links: c.links.filter(l => on.has(l.a)) }, free: { dots: dots.map(({ id, p, x, y, fs }) => ({ id, p, x, y, fs })), links: open }, tint, bare };
+  return { pages: c.pages, els: c.els.filter(e => !on.has(e.id)), links: c.links.filter(l => !on.has(l.a)), main: { els: c.els.filter(e => on.has(e.id)), links: c.links.filter(l => on.has(l.a)) }, free: { dots: dots.map(({ id, p, x, y, fs }) => ({ id, p, x, y, fs })), links: open }, tint, bare, wires };
 }
 const shown = e => (e.p === MAIN) === (page === MAIN); // liegt auf der gezeigten Fläche
 
@@ -425,36 +426,59 @@ function edge(a, dx, dy) {
   const t = a.shape === 'oval' || a.type === 'emoji' ? 1 / Math.hypot(dx / rx, dy / ry) : Math.min(dx ? rx / Math.abs(dx) : 1e9, dy ? ry / Math.abs(dy) : 1e9);
   return [a.x + dx * t, a.y + dy * t];
 }
-function ends(a, b) { const dx = b.x - a.x, dy = b.y - a.y, p = edge(a, dx, dy), q = edge(b, -dx, -dy); return (q[0] - p[0]) * dx + (q[1] - p[1]) * dy > 0 ? [...p, ...q] : [a.x, a.y, a.x, a.y]; }
-function wire(g, kind, [x1, y1, x2, y2], plain, f = 1) {
+// Anfang und Ende einer Linie, beim Bogen dazu der Kontrollpunkt der Kurve
+function ends(a, b, bend) {
+  const dx = b.x - a.x, dy = b.y - a.y; if (!bend) return straight(a, b, dx, dy);
+  const cx = (a.x + b.x) / 2 - dy * 2 * bend, cy = (a.y + b.y) / 2 + dx * 2 * bend, p = edge(a, cx - a.x, cy - a.y), q = edge(b, cx - b.x, cy - b.y);
+  return (q[0] - p[0]) * dx + (q[1] - p[1]) * dy > 0 ? [...p, ...q, cx, cy] : [a.x, a.y, a.x, a.y];
+}
+// Punkte auf der Linie, t von 0 bis 1
+const along = ([x1, y1, x2, y2, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2], t) => [(1 - t) ** 2 * x1 + 2 * t * (1 - t) * cx + t * t * x2, (1 - t) ** 2 * y1 + 2 * t * (1 - t) * cy + t * t * y2];
+// Wie stark der Bogen sein muss, damit seine Mitte neben (x,y) liegt; er bleibt symmetrisch
+function bendTo(a, b, x, y) {
+  const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy); if (L < 1) return 0;
+  const off = ([u, v]) => ((v - (a.y + b.y) / 2) * dx - (u - (a.x + b.x) / 2) * dy) / L, h = off([x, y]); if (Math.abs(h) * view.k < 8) return 0; // rastet gerade ein
+  let c = h / L; for (let i = 0; i < 8; i++) { const r = ends(a, b, c); if (r.length < 6) break; c = clamp(c + (h - off(along(r, .5))) / L, -1.5, 1.5) || 1e-4; } return c;
+}
+// Scheitel der Bögen als Punkte, damit Vorschauen sie nicht abschneiden
+const peaks = (els, links) => { const m = new Map(els.map(e => [e.id, e])); return links.filter(l => l.bend && m.has(l.a) && m.has(l.b)).map(l => { const [x, y] = along(ends(m.get(l.a), m.get(l.b), l.bend), .5); return { type: 'dot', x, y }; }); };
+function straight(a, b, dx, dy) { const p = edge(a, dx, dy), q = edge(b, -dx, -dy); return (q[0] - p[0]) * dx + (q[1] - p[1]) * dy > 0 ? [...p, ...q] : [a.x, a.y, a.x, a.y]; }
+function wire(g, kind, [x1, y1, x2, y2, cx, cy], plain, f = 1) {
   g.style.setProperty('--f', f);
   const L = Math.hypot(x2 - x1, y2 - y1); if (L < 1) return;
-  const ux = (x2 - x1) / L, uy = (y2 - y1) / L, s = Math.min(13 * f, L / 2.2), head = (x, y, d) => sv('path', { class: 'hd', d: `M${x} ${y}L${x - d * ux * s - uy * s * .5} ${y - d * uy * s + ux * s * .5}L${x - d * ux * s + uy * s * .5} ${y - d * uy * s - ux * s * .5}Z` });
-  const a = kind === 'both' ? s * .8 : 0, b = kind !== 'line' ? s * .8 : 0, at = { x1: x1 + ux * a, y1: y1 + uy * a, x2: x2 - ux * b, y2: y2 - uy * b };
-  if (!plain) g.append(sv('line', { class: 'hit', ...at }));
-  g.append(sv('line', { class: 'w', ...at })); if (b) g.append(head(x2, y2, 1)); if (a) g.append(head(x1, y1, -1));
+  const bow = cx != null, unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; }, [ux, uy] = bow ? unit(x2 - cx, y2 - cy) : unit(x2 - x1, y2 - y1), [vx, vy] = bow ? unit(x1 - cx, y1 - cy) : [-ux, -uy]; // Richtungen, in die beide Enden zeigen
+  const s = Math.min(13 * f, L / 2.2), head = (x, y, u, v) => sv('path', { class: 'hd', d: `M${x} ${y}L${x - u * s - v * s * .5} ${y - v * s + u * s * .5}L${x - u * s + v * s * .5} ${y - v * s - u * s * .5}Z` });
+  const a = kind === 'both' ? s * .8 : 0, b = kind !== 'line' ? s * .8 : 0, at = { x1: x1 - vx * a, y1: y1 - vy * a, x2: x2 - ux * b, y2: y2 - uy * b };
+  const body = cls => bow ? sv('path', { class: cls, fill: 'none', d: `M${at.x1} ${at.y1}Q${cx} ${cy} ${at.x2} ${at.y2}` }) : sv('line', { class: cls, ...at });
+  if (!plain) g.append(body('hit'));
+  g.append(body('w')); if (b) g.append(head(x2, y2, ux, uy)); if (a) g.append(head(x1, y1, vx, vy));
 }
 const linkOf = id => cur.links.find(l => l.id === id), dotsOf = l => [el(l.a), el(l.b)].filter(isDot);
 // Linie mit freiem Ende: lässt sich verschieben, kopieren und mit dem Lasso fangen
 const loose = id => { const l = id && linkOf(id); return l && dotsOf(l).length ? l : null; };
-const run = l => ends(box(el(l.a)), box(el(l.b)));
+const run = l => ends(box(el(l.a)), box(el(l.b)), l.bend);
 const spotAt = (x, y) => ({ type: 'dot', x, y, fs: startSize(surface(x)).fs });
 function addDot(x, y) { const p = surface(x), s = spots.get(p), e = { ...spotAt(x, y), id: Store.id(), p, x: x - s.x, y: y - s.y }; cur.els.push(e); addNode(e); rehome(e); return e; }
 function connect(a, b, kind) { // zwischen zwei Elementen gibt es nur eine Linie
-  const old = cur.links.find(l => (l.a === a && l.b === b) || (l.a === b && l.b === a)); if (old) return Object.assign(old, { a, b, kind }); const l = { id: Store.id(), a, b, kind }; cur.links.push(l); return l;
+  const old = cur.links.find(l => (l.a === a && l.b === b) || (l.a === b && l.b === a)); if (old) { if (old.a !== a && old.bend) old.bend = -old.bend; return Object.assign(old, { a, b, kind }); } const l = { id: Store.id(), a, b, kind }; cur.links.push(l); return l;
 }
 // draft: Linie, die gerade gezogen wird, a und b sind Elemente oder Stellen; id ersetzt eine vorhandene
 function drawWires(draft) {
   const bx = new Map(cur.els.map(e => [e.id, box(e)])), at = e => e.id ? bx.get(e.id) : e;
-  wires.replaceChildren(...cur.links.filter(l => l.id !== draft?.id && shown(el(l.a))).map(l => { const g = sv('g', { 'data-wire': l.id }); wire(g, l.kind, ends(bx.get(l.a), bx.get(l.b)), false, linkWeight(el(l.a), el(l.b))); return g; }));
-  if (draft) { const g = sv('g', { class: 'draft' }); wire(g, draft.kind, ends(at(draft.a), at(draft.b)), true, linkWeight(draft.a, draft.b)); wires.append(g); }
+  wires.replaceChildren(...cur.links.filter(l => l.id !== draft?.id && shown(el(l.a))).map(l => { const g = sv('g', { 'data-wire': l.id }); if (l.rim) g.style.setProperty('--pen', rimOf(l)); wire(g, l.kind, ends(bx.get(l.a), bx.get(l.b), l.bend), false, linkWeight(el(l.a), el(l.b))); return g; }));
+  if (draft) { const g = sv('g', { class: 'draft' }); if (draft.rim) g.style.setProperty('--pen', rimOf(draft)); wire(g, draft.kind, ends(at(draft.a), at(draft.b), draft.bend), true, linkWeight(draft.a, draft.b)); wires.append(g); }
   mark(group); drawKnobs(draft);
 }
 function mark(ids) { for (const g of wires.children) { const id = g.dataset.wire, l = id && linkOf(id); if (l) g.classList.toggle('sel', sel === id || dotsOf(l).some(e => ids.has(e.id))); } }
-function drawKnobs(draft) { // Griffe an den Enden der ausgewählten Linie
-  world.querySelectorAll('.knob').forEach(n => n.remove()); const l = !draft && sel && linkOf(sel); if (!l || !shown(el(l.a))) return;
-  const [x1, y1, x2, y2] = run(l), size = clamp(Math.hypot(x2 - x1, y2 - y1) * view.k / 2.5, 16, 40);
-  for (const [end, x, y] of [['a', x1, y1], ['b', x2, y2]]) { const n = mk('div', 'knob'); n.dataset.end = end; n.style.cssText = `left:${x}px;top:${y}px;width:${size}px;height:${size}px`; world.append(n); }
+function drawKnobs(draft) { // Griffe an den Enden der ausgewählten Linie, beim Bogen auch in der Mitte
+  // Beim Ziehen bleiben die Griffe im Dokument, sonst verliert der Finger auf dem iPhone sein Ziel
+  const old = [...world.querySelectorAll('.knob')], held = act?.k === 'bow' || act?.k === 'end'; if (draft && held) return old.forEach(n => n.style.visibility = 'hidden');
+  const l = !draft && sel && linkOf(sel), want = [];
+  if (l && shown(el(l.a))) {
+    const r = run(l), [x1, y1, x2, y2] = r, mid = l.bend || act?.k === 'bow', size = clamp(Math.hypot(x2 - x1, y2 - y1) * view.k / (mid ? 3.2 : 2.5), 16, 40);
+    for (const [end, x, y] of [...(mid ? [['mid', ...along(r, .5)]] : []), ['a', x1, y1], ['b', x2, y2]]) { const n = old.find(n => n.dataset.end === end) || mk('div', 'knob' + (end === 'mid' ? ' mid' : '')); n.dataset.end = end; n.style.cssText = `left:${x}px;top:${y}px;width:${size}px;height:${size}px`; if (!n.isConnected) world.append(n); want.push(n); }
+  }
+  old.forEach(n => want.includes(n) || n.remove());
 }
 function place() {
   world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
@@ -509,7 +533,7 @@ function caught([x, y], [u, v]) { // alles, was das Rechteck berührt, wie auf d
   const cuts = ([x1, y1, x2, y2]) => { // schneidet die Strecke das Rechteck?
     let lo = 0, hi = 1; for (const [p, d, a, b] of [[x1, x2 - x1, l, r], [y1, y2 - y1, t, b_]]) { if (Math.abs(d) < 1e-6) { if (p < a || p > b) return false; continue; } const u = (a - p) / d, v = (b - p) / d; lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v)); } return lo <= hi;
   };
-  const lines = cur.links.filter(l => loose(l.id) && shown(el(l.a)) && cuts(run(l))).flatMap(dotsOf).map(e => e.id);
+  const lines = cur.links.filter(l => loose(l.id) && shown(el(l.a)) && (l.bend ? Array.from({ length: 16 }, (_, i) => [...along(run(l), i / 16), ...along(run(l), (i + 1) / 16)]) : [run(l)]).some(cuts)).flatMap(dotsOf).map(e => e.id);
   return lines.concat(cur.els.filter(e => shown(e) && !isDot(e)).filter(e => { const o = box(e); return o.x + o.mw / 2 >= l && o.x - o.mw / 2 <= r && o.y + o.mh / 2 >= t && o.y - o.mh / 2 <= b_; }).map(e => e.id));
 }
 const count = () => members().filter(e => !isDot(e)).length + cur.links.filter(l => dotsOf(l).some(e => group.has(e.id))).length;
@@ -530,23 +554,27 @@ function setTool(t) {
   document.querySelectorAll('[data-link]').forEach(b => b.setAttribute('aria-pressed', b.dataset.link === t));
   if (cur) { if (t) { finishEdit(); select(null); } else drawBar(); }
 }
-// Farben: gelten für den ausgewählten Textblock oder alle Textblöcke im Lasso
+// Farben: gelten für das Ausgewählte oder alle Textblöcke und Linien im Lasso
 let tinting = false; const dyed = () => (group.size ? members() : [sel && el(sel)]).filter(e => e?.type === 'text');
+const dyedLines = () => group.size ? cur.links.filter(l => dotsOf(l).some(e => group.has(e.id)) || (group.has(l.a) && group.has(l.b))) : [sel && linkOf(sel)].filter(Boolean);
+const canDye = () => dyed().length + dyedLines().length > 0;
 function drawTint() {
-  const es = dyed(), box = mk('div', 'tint');
-  for (const [key, name] of es.every(isBare) ? [['rim', 'Text']] : [['rim', 'Rand'], ['fill', 'Feld']]) {
-    const on = es => key === 'fill' ? es.filter(e => !isBare(e)) : es; // ohne Rahmen gibt es kein Feld
+  const es = dyed(), lines = dyedLines(), box = mk('div', 'tint'), rows = [];
+  if (es.length) rows.push(['rim', es.every(isBare) ? 'Text' : 'Rand', es]);
+  if (!es.every(isBare)) rows.push(['fill', 'Feld', es.filter(e => !isBare(e))]); // ohne Rahmen gibt es kein Feld
+  if (lines.length) rows.push(['rim', 'Linie', lines]);
+  for (const [key, name, what] of rows) {
     const r = mk('div', key); r.setAttribute('role', 'group'); r.setAttribute('aria-label', name); r.append(mk('span', '', name));
     for (const [c, t] of [['', 'Ohne Farbe'], ...COLORS]) {
-      const x = mk('button', c ? '' : 'plain'), i = mk('i'); x.setAttribute('aria-label', `${name}: ${t}`); x.title = t; x.setAttribute('aria-pressed', on(es).every(e => (e[key] || '') === c)); if (c) i.style.setProperty('--c', `var(--${key}-${c})`);
-      x.append(i); x.onclick = () => { for (const e of on(dyed())) { if (c) e[key] = c; else delete e[key]; style(e); } commit(); drawBar(); }; r.append(x);
+      const x = mk('button', c ? '' : 'plain'), i = mk('i'); x.setAttribute('aria-label', `${name}: ${t}`); x.title = t; x.setAttribute('aria-pressed', what.every(e => (e[key] || '') === c)); if (c) i.style.setProperty('--c', `var(--${key}-${c})`);
+      x.append(i); x.onclick = () => { for (const e of what) { if (c) e[key] = c; else delete e[key]; if (e.type) style(e); } commit(); drawWires(); drawBar(); }; r.append(x);
     }
     box.append(r);
   }
   bar.prepend(box);
 }
 function drawBar() {
-  bar.replaceChildren(); const dye = () => { if (dyed().length) b('color', 'Farbe', () => { tinting = !tinting; drawBar(); }, tinting); }; const b = (ic, label, fn, on) => { const x = mk('button', 'icon'); x.setAttribute('aria-label', label); x.title = label; if (on != null) x.setAttribute('aria-pressed', on); x.append(icon(ic)); x.onclick = fn; bar.append(x); };
+  bar.replaceChildren(); const dye = () => { if (canDye()) b('color', 'Farbe', () => { tinting = !tinting; drawBar(); }, tinting); }; const b = (ic, label, fn, on) => { const x = mk('button', 'icon'); x.setAttribute('aria-label', label); x.title = label; if (on != null) x.setAttribute('aria-pressed', on); x.append(icon(ic)); x.onclick = fn; bar.append(x); };
   const e = sel && el(sel), l = sel && cur.links.find(x => x.id === sel);
   if (lasso && !group.size) bar.append(mk('p', '', 'Ein Rechteck über die Elemente ziehen'));
   else if (lasso) {
@@ -561,15 +589,19 @@ function drawBar() {
     b('del', 'Löschen', remove);
   } else if (l) {
     for (const [k, t] of [['line', 'Strich'], ['arrow', 'Pfeil'], ['both', 'Beidseitiger Pfeil']]) b(k, t, () => { l.kind = k; commit(); drawWires(); drawBar(); }, l.kind === k);
-    if (l.kind === 'arrow') b('flip', 'Richtung umkehren', () => { [l.a, l.b] = [l.b, l.a]; commit(); drawWires(); });
+    bar.append(mk('i'));
+    // Der neue Bogen geht nach oben, die Mitte lässt sich danach ziehen
+    const bow = v => () => { if (v === !!l.bend) return; if (v) l.bend = el(l.a) && box(el(l.b)).x >= box(el(l.a)).x ? -.22 : .22; else delete l.bend; commit(); drawWires(); drawBar(); };
+    b('straight', 'Gerade', bow(false), !l.bend); b('bow', 'Bogen', bow(true), !!l.bend); bar.append(mk('i')); dye();
+    if (l.kind === 'arrow') b('flip', 'Richtung umkehren', () => { [l.a, l.b] = [l.b, l.a]; if (l.bend) l.bend = -l.bend; commit(); drawWires(); });
     if (loose(l.id)) b('copy', 'Duplizieren', () => { const c = unhook(l); for (const e of c.els) { e.x += 30; e.y += 30; cur.els.push(e); addNode(e); } settleGroup(c.els); cur.links.push(...c.links); commit(); select(c.links[0].id); });
     b('del', 'Löschen', remove);
   }
-  if (editing || !dyed().length) tinting = false; if (tinting) drawTint(); bar.classList.toggle('open', tinting);
+  if (editing || !canDye()) tinting = false; if (tinting) drawTint(); bar.classList.toggle('open', tinting);
   bar.hidden = !bar.childNodes.length; barSpot();
 }
 function barSpot() { // Leiste nach oben, wenn sie die Auswahl unten verdecken würde
-  const l = sel && linkOf(sel), ns = (group.size ? [...group] : l ? [l.a, l.b] : [sel]).map(id => nodes.get(id)).filter(Boolean), s = stage.getBoundingClientRect(), rs = ns.map(n => n.getBoundingClientRect());
+  const l = sel && linkOf(sel), ns = (group.size ? [...group] : l ? [l.a, l.b] : [sel]).map(id => nodes.get(id)).filter(Boolean), s = stage.getBoundingClientRect(), rs = ns.map(n => n.getBoundingClientRect()); if (l?.bend && ns.length) { const y = s.top + view.y + along(run(l), .5)[1] * view.k; rs.push({ top: y, bottom: y }); }
   const h = bar.offsetHeight + 30; bar.classList.toggle('top', rs.length > 0 && Math.max(...rs.map(r => r.bottom)) > s.bottom - h && Math.min(...rs.map(r => r.top)) > s.top + h);
 }
 bar.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); }); // Tastatur offen lassen
@@ -676,8 +708,9 @@ stage.addEventListener('pointerdown', e => {
   if (ptr.size === 2) { cancelAct(); const [a, b] = [...ptr.values()]; act = { k: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z: view.k, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
   if (ptr.size > 2) return;
   const n = e.target.closest('.el'), w = e.target.closest('[data-wire]'), knob = e.target.closest('.knob'), x = n && el(n.dataset.id);
-  act = { k: e.button === 1 ? 'pan' : lasso ? (x ? group.has(x.id) : w && dotsOf(linkOf(w.dataset.wire)).some(e => group.has(e.id))) ? 'group' : 'lasso' : tool ? 'link' : knob ? 'end' : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : loose(w?.dataset.wire) ? 'wire' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: knob ? sel : w?.dataset.wire, end: knob?.dataset.end, on: !!x && sel === x.id, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
+  act = { k: e.button === 1 ? 'pan' : lasso ? (x ? group.has(x.id) : w && dotsOf(linkOf(w.dataset.wire)).some(e => group.has(e.id))) ? 'group' : 'lasso' : tool ? 'link' : knob ? (knob.dataset.end === 'mid' ? 'bow' : 'end') : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : loose(w?.dataset.wire) ? 'wire' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: knob ? sel : w?.dataset.wire, end: knob?.dataset.end, on: !!x && sel === x.id, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
   if (act.k === 'group') act.all = members().map(e => ({ e, x: e.x, y: e.y }));
+  if (act.k === 'bow') { const l = linkOf(act.w), [x, y] = along(run(l), .5), [u, v] = toWorld(e.clientX, e.clientY); act.bend = l.bend; act.off = [x - u, y - v]; }
   if (act.k === 'wire') act.all = dotsOf(linkOf(act.w)).map(e => ({ e, x: e.x, y: e.y }));
   if (act.k === 'lasso' || act.k === 'link') act.from = toWorld(e.clientX, e.clientY);
   if (act.k === 'size' || act.k === 'side') { const b = box(x); act.bw = b.mw; act.bh = b.mh; }
@@ -708,9 +741,11 @@ stage.addEventListener('pointermove', e => {
   } else if (act.k === 'side') { x.w = Math.max(4.2 * (x.fs || 17), act.bw + 2 * dx / k); delete x.h; style(x); drawWires(); } else if (act.k === 'link') {
     const t = target(e, x?.id); act.to = t; nodes.forEach((n, id) => n.classList.toggle('aim', id === t || id === x?.id));
     drawWires({ kind: tool, a: x || spotAt(...act.from), b: t ? el(t) : spotAt(...toWorld(e.clientX, e.clientY)) });
+  } else if (act.k === 'bow') {
+    const l = linkOf(act.w), [u, v] = toWorld(e.clientX, e.clientY), c = bendTo(box(el(l.a)), box(el(l.b)), u + act.off[0], v + act.off[1]); if (c) l.bend = c; else delete l.bend; drawWires();
   } else if (act.k === 'end') {
     const l = linkOf(act.w), o = act.end === 'a' ? 'b' : 'a', t = target(e, l[o]); act.to = t; nodes.forEach((n, id) => n.classList.toggle('aim', id === t));
-    drawWires({ id: l.id, kind: l.kind, [o]: el(l[o]), [act.end]: t ? el(t) : spotAt(...toWorld(e.clientX, e.clientY)) });
+    drawWires({ id: l.id, kind: l.kind, bend: l.bend, rim: l.rim, [o]: el(l[o]), [act.end]: t ? el(t) : spotAt(...toWorld(e.clientX, e.clientY)) });
   }
 });
 function target(e, not) { // Treffer mit etwas Spielraum für Finger
@@ -718,7 +753,7 @@ function target(e, not) { // Treffer mit etwas Spielraum für Finger
   nodes.forEach((n, id) => { if (id === not || !shown(el(id)) || isDot(el(id))) return; const r = n.getBoundingClientRect(); if (e.clientX < r.left - p || e.clientX > r.right + p || e.clientY < r.top - p || e.clientY > r.bottom + p) return; const d = Math.hypot(e.clientX - (r.left + r.right) / 2, e.clientY - (r.top + r.bottom) / 2); if (d < bd) { bd = d; best = id; } });
   return best;
 }
-function cancelAct() { if (act?.k === 'lasso') drawGroup(); if (act?.all) for (const m of act.all) { m.e.x = m.x; m.e.y = m.y; style(m.e); } else if (act?.was) { for (const k in act.e) if (!(k in act.was)) delete act.e[k]; Object.assign(act.e, act.was); style(act.e); } nodes.forEach(n => n.classList.remove('aim')); drawWires(); act = null; }
+function cancelAct() { if (act?.k === 'lasso') drawGroup(); if (act?.k === 'bow') linkOf(act.w).bend = act.bend; if (act?.all) for (const m of act.all) { m.e.x = m.x; m.e.y = m.y; style(m.e); } else if (act?.was) { for (const k in act.e) if (!(k in act.was)) delete act.e[k]; Object.assign(act.e, act.was); style(act.e); } nodes.forEach(n => n.classList.remove('aim')); drawWires(); act = null; }
 function up(e) {
   if (!ptr.delete(e.pointerId) || !act) return; const a = act; setTimeout(settle);
   if (a.k === 'pinch') { act = null; const r = [...ptr.values()][0]; if (r) act = { k: 'pan', x: r[0], y: r[1], vx: view.x, vy: view.y, moved: true, slop: 0 }; else saveView(); return; }
@@ -726,6 +761,7 @@ function up(e) {
   act = null;
   if (a.moved && a.k === 'lasso') { drawWires(); return setGroup(caught(a.from, a.to)); }
   if (a.moved && a.k === 'group') { settleGroup(members()); drawWires(); commit(); barSpot(); return; }
+  if (a.moved && a.k === 'bow') { commit(); drawWires(); drawBar(); return; }
   if (a.moved && a.k === 'wire') { settleGroup(a.all.map(m => m.e)); commit(); drawWires(); barSpot(); return; }
   if (a.moved && (a.k === 'link' || a.k === 'end')) {
     nodes.forEach(n => n.classList.remove('aim')); const [x, y] = toWorld(e.clientX, e.clientY), l = a.k === 'end' && linkOf(a.w), o = l ? el(l[a.end === 'a' ? 'b' : 'a']) : a.e;
@@ -777,8 +813,9 @@ const CLIP = 'mindmap:clip', ctx = $('ctx'); let clip = null, mouse = null, past
 const getClip = () => { if (!clip) try { const c = JSON.parse(localStorage.getItem(CLIP)); clip = c?.el ? { els: [c.el], links: [], outer: c.links, text: c.text, book: c.book } : c; } catch {} return clip; };
 // Abbild einer Linie mit zwei freien Enden, wo sie gerade verläuft
 function unhook(l) {
-  const [x1, y1, x2, y2] = run(l), { p } = dotsOf(l)[0], s = spots.get(p), fs = 17 * linkWeight(el(l.a), el(l.b)), dot = (x, y) => ({ id: Store.id(), p, type: 'dot', fs, x: x - s.x, y: y - s.y }), els = [dot(x1, y1), dot(x2, y2)];
-  return { els, links: [{ ...l, id: Store.id(), a: els[0].id, b: els[1].id }] };
+  const [x1, y1, x2, y2, cx, cy] = run(l), { p } = dotsOf(l)[0], s = spots.get(p), fs = 17 * linkWeight(el(l.a), el(l.b)), dot = (x, y) => ({ id: Store.id(), p, type: 'dot', fs, x: x - s.x, y: y - s.y }), els = [dot(x1, y1), dot(x2, y2)];
+  const c = { ...l, id: Store.id(), a: els[0].id, b: els[1].id }, dx = x2 - x1, dy = y2 - y1; if (cx != null) c.bend = ((cy - (y1 + y2) / 2) * dx - (cx - (x1 + x2) / 2) * dy) / (dx * dx + dy * dy || 1) / 2;
+  return { els, links: [c] };
 }
 const SIGN = { line: '—', arrow: '→', both: '↔' };
 function copy(cut) {
@@ -809,8 +846,8 @@ function pasteHere(text) { // Tastatur: beim Mauszeiger, sonst in die Mitte
 function menuAt(id, cx, cy) {
   finishEdit(); if (id && !el(id) && !linkOf(id)) id = null; const many = id && group.has(id); if (!many) { setLasso(false); select(id || null); } const [gx, gy] = toWorld(cx, cy), b = (t, fn, off) => { const x = btn(t, () => { hideCtx(); fn(); }, ''); x.setAttribute('role', 'menuitem'); x.disabled = !!off; ctx.append(x); };
   ctx.replaceChildren();
-  if (many) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); if (dyed().length) b('Farbe', () => { tinting = true; drawBar(); }); b('Löschen', remove); }
-  else if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); if (el(id)) b('Bearbeiten', () => edit(id)); if (dyed().length) b('Farbe', () => { tinting = true; drawBar(); }); }
+  if (many) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); if (canDye()) b('Farbe', () => { tinting = true; drawBar(); }); b('Löschen', remove); }
+  else if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); if (el(id)) b('Bearbeiten', () => edit(id)); if (canDye()) b('Farbe', () => { tinting = true; drawBar(); }); }
   else { b('Einsetzen', () => paste(gx, gy), !getClip()); b('Neuer Text', () => create('rect', gx, gy)); }
   ctx.hidden = false; const r = stage.getBoundingClientRect(), w = ctx.offsetWidth, h = ctx.offsetHeight, y = cy - r.top;
   ctx.style.left = clamp(cx - r.left - w / 2, 6, Math.max(6, r.width - w - 6)) + 'px'; ctx.style.top = (y - h - 18 > 6 ? y - h - 18 : y + 24) + 'px';
@@ -884,7 +921,7 @@ function drawTray() {
     all.append(paint(sv('svg', { viewBox: `${P.x} 0 ${P.w} ${P.h}` }), els, cur.links), mk('span', '', titleOf(p, i))); all.title = 'Ganze Seite einfügen'; pull(all, els, () => putBeside(els)); g.append(all, row);
     for (const e of els.filter(e => !isDot(e))) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); if (isBare(e)) c.style.color = penOf(e); else { if (e.rim) c.style.borderColor = rimOf(e); if (e.fill) c.style.background = fillOf(e); } pull(c, [e], () => putNext([e])); row.append(c); }
     for (const l of cur.links) { const ds = els.filter(e => isDot(e) && (e.id === l.a || e.id === l.b)); if (ds.length < 2) continue;
-      const c = mk('button', 'chip line'), r = around(ds), m = Math.max(r.w, r.h, 60) * .12 + 12; c.setAttribute('aria-label', 'Freie Linie einfügen'); c.append(paint(sv('svg', { viewBox: `${r.x - m} ${r.y - m} ${r.w + 2 * m} ${r.h + 2 * m}` }), ds, [l])); pull(c, ds, () => putNext(ds)); row.append(c); }
+      const c = mk('button', 'chip line'), r = around([...ds, ...peaks(ds, [l])]), m = Math.max(r.w, r.h, 60) * .12 + 12; c.setAttribute('aria-label', 'Freie Linie einfügen'); c.append(paint(sv('svg', { viewBox: `${r.x - m} ${r.y - m} ${r.w + 2 * m} ${r.h + 2 * m}` }), ds, [l])); pull(c, ds, () => putNext(ds)); row.append(c); }
     return g;
   }));
   if (!groups.length) $('chips').append(mk('p', '', 'Auf den Seiten liegt noch nichts.'));
