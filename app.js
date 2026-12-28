@@ -115,8 +115,14 @@ function extent(p, els) {
   const half = Math.max(w / 2, ...els.map(e => Math.abs(e.x - w / 2) + dims(e).w / 2 + 6)); return { x: w / 2 - half, w: half * 2, h: Math.max(h, low), base, low };
 }
 // Vorschau: in der Übersicht die erste Seite in Grundgröße, sonst eine ganze Seite oder die Hauptseite
-// Gespeichertes Notizbuch samt freien Linien
-const flat = d => d.free ? { ...d, els: [...d.els, ...d.free.dots.map(e => ({ ...e, type: 'dot' }))], links: [...d.links, ...d.free.links] } : d;
+// Gespeichertes Notizbuch samt freien Linien und Farben
+function flat(d) {
+  if (!d.free) return d; const dye = els => els.map(e => ({ ...e, ...d.tint?.[e.id] }));
+  return { ...d, els: [...dye(d.els), ...d.free.dots.map(e => ({ ...e, type: 'dot' }))], links: [...d.links, ...d.free.links], main: { ...d.main, els: dye(d.main.els) } };
+}
+// Farben für Rand (rim) und Feld (fill), hell und dunkel stehen sie in index.html. Ohne Farbe bleibt es schwarz-weiß.
+const COLORS = [['red', 'Rot'], ['orange', 'Orange'], ['yellow', 'Gelb'], ['green', 'Grün'], ['blue', 'Blau'], ['purple', 'Lila'], ['gray', 'Grau']];
+const rimOf = e => e.rim ? `var(--rim-${e.rim},var(--ink))` : 'var(--ink)', fillOf = e => e.fill ? `var(--fill-${e.fill},var(--card))` : 'var(--card)';
 function thumb(d, pid) {
   d = flat(d);
   if (pid === MAIN) {
@@ -133,7 +139,7 @@ function paint(s, els, links) {
   for (const e of els) {
     if (isDot(e)) continue; const { w, h } = dims(e);
     if (e.type === 'emoji') { const t = sv('text', { x: e.x, y: e.y, 'font-size': e.size, 'text-anchor': 'middle', 'dominant-baseline': 'central' }); t.textContent = e.char; s.append(t); continue; }
-    const at = { fill: 'var(--card)', stroke: 'var(--ink)', 'stroke-width': 2.5 * weight(e) };
+    const at = { fill: fillOf(e), stroke: rimOf(e), 'stroke-width': 2.5 * weight(e) };
     s.append(e.shape === 'oval' ? sv('ellipse', { cx: e.x, cy: e.y, rx: w / 2, ry: h / 2, ...at }) : sv('rect', { x: e.x - w / 2, y: e.y - h / 2, width: w, height: h, rx: 10, ...at }));
     const max = Math.max(3, Math.floor((w - 24) / ((e.fs || 17) * .53))), line = e.text.split('\n')[0], t = sv('text', { x: e.x, y: e.y, 'font-size': e.fs || 17, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: 'var(--ink)' });
     t.textContent = line.length > max ? line.slice(0, max - 1) + '…' : line; s.append(t);
@@ -240,11 +246,12 @@ let cur = null, page = '', view = { x: 0, y: 0, k: 1 }, nodes = new Map(), sel =
 const el = id => cur.els.find(e => e.id === id), snap = () => JSON.stringify({ pages: cur.pages, els: cur.els, links: cur.links });
 
 // Im Speicher liegt die Hauptseite getrennt, hier zusammen mit den Seiten in els und links
-function join(d) { const c = flat(structuredClone(d)); c.els.push(...c.main.els); c.links.push(...c.main.links); delete c.main; delete c.free; return c; }
+function join(d) { const c = flat(structuredClone(d)); c.els.push(...c.main.els); c.links.push(...c.main.links); delete c.main; delete c.free; delete c.tint; return c; }
 function split() {
   const c = structuredClone({ pages: cur.pages, els: cur.els, links: cur.links }), dots = c.els.filter(isDot), ends = new Set(dots.map(e => e.id)), open = c.links.filter(l => ends.has(l.a) || ends.has(l.b));
-  c.els = c.els.filter(e => !isDot(e)); c.links = c.links.filter(l => !open.includes(l)); const on = new Set(c.els.filter(e => e.p === MAIN).map(e => e.id));
-  return { pages: c.pages, els: c.els.filter(e => !on.has(e.id)), links: c.links.filter(l => !on.has(l.a)), main: { els: c.els.filter(e => on.has(e.id)), links: c.links.filter(l => on.has(l.a)) }, free: { dots: dots.map(({ id, p, x, y, fs }) => ({ id, p, x, y, fs })), links: open } };
+  c.els = c.els.filter(e => !isDot(e)); c.links = c.links.filter(l => !open.includes(l)); const tint = {}; for (const e of c.els) { const { rim, fill } = e; delete e.rim; delete e.fill; if (rim || fill) tint[e.id] = { ...(rim && { rim }), ...(fill && { fill }) }; }
+  const on = new Set(c.els.filter(e => e.p === MAIN).map(e => e.id));
+  return { pages: c.pages, els: c.els.filter(e => !on.has(e.id)), links: c.links.filter(l => !on.has(l.a)), main: { els: c.els.filter(e => on.has(e.id)), links: c.links.filter(l => on.has(l.a)) }, free: { dots: dots.map(({ id, p, x, y, fs }) => ({ id, p, x, y, fs })), links: open }, tint };
 }
 const shown = e => (e.p === MAIN) === (page === MAIN); // liegt auf der gezeigten Fläche
 
@@ -406,7 +413,7 @@ function style(e) {
   const n = nodes.get(e.id), [x, y] = at(e); n.style.left = x + 'px'; n.style.top = y + 'px';
   if (isDot(e)) return;
   if (e.type === 'emoji') n.style.fontSize = e.size + 'px';
-  else { n.classList.toggle('oval', e.shape === 'oval'); n.style.fontSize = (e.fs || 17) + 'px'; n.style.borderWidth = Math.round(2 * weight(e)) + 'px'; n.classList.toggle('sized', !!e.w); n.style.width = e.w ? e.w + 'px' : ''; n.style.minHeight = e.h ? e.h + 'px' : ''; }
+  else { n.classList.toggle('oval', e.shape === 'oval'); n.style.fontSize = (e.fs || 17) + 'px'; n.style.borderWidth = Math.round(2 * weight(e)) + 'px'; n.classList.toggle('sized', !!e.w); n.style.width = e.w ? e.w + 'px' : ''; n.style.minHeight = e.h ? e.h + 'px' : ''; n.style.borderColor = e.rim ? rimOf(e) : ''; n.style.background = e.fill ? fillOf(e) : ''; }
 }
 const box = e => { const n = nodes.get(e.id), [x, y] = at(e); return { x, y, type: e.type, shape: e.shape, mw: n.offsetWidth, mh: n.offsetHeight }; };
 // Punkt auf dem Rand von a in Richtung (dx,dy)
@@ -521,19 +528,33 @@ function setTool(t) {
   document.querySelectorAll('[data-link]').forEach(b => b.setAttribute('aria-pressed', b.dataset.link === t));
   if (cur) { if (t) { finishEdit(); select(null); } else drawBar(); }
 }
+// Farben: gelten für den ausgewählten Textblock oder alle Textblöcke im Lasso
+let tinting = false; const dyed = () => (group.size ? members() : [sel && el(sel)]).filter(e => e?.type === 'text');
+function drawTint() {
+  const es = dyed(), box = mk('div', 'tint');
+  for (const [key, name] of [['rim', 'Rand'], ['fill', 'Feld']]) {
+    const r = mk('div', key); r.setAttribute('role', 'group'); r.setAttribute('aria-label', name); r.append(mk('span', '', name));
+    for (const [c, t] of [['', 'Ohne Farbe'], ...COLORS]) {
+      const x = mk('button', c ? '' : 'plain'), i = mk('i'); x.setAttribute('aria-label', `${name}: ${t}`); x.title = t; x.setAttribute('aria-pressed', es.every(e => (e[key] || '') === c)); if (c) i.style.setProperty('--c', `var(--${key}-${c})`);
+      x.append(i); x.onclick = () => { for (const e of dyed()) { if (c) e[key] = c; else delete e[key]; style(e); } commit(); drawBar(); }; r.append(x);
+    }
+    box.append(r);
+  }
+  bar.prepend(box);
+}
 function drawBar() {
-  bar.replaceChildren(); const b = (ic, label, fn, on) => { const x = mk('button', 'icon'); x.setAttribute('aria-label', label); x.title = label; if (on != null) x.setAttribute('aria-pressed', on); x.append(icon(ic)); x.onclick = fn; bar.append(x); };
+  bar.replaceChildren(); const dye = () => { if (dyed().length) b('color', 'Farbe', () => { tinting = !tinting; drawBar(); }, tinting); }; const b = (ic, label, fn, on) => { const x = mk('button', 'icon'); x.setAttribute('aria-label', label); x.title = label; if (on != null) x.setAttribute('aria-pressed', on); x.append(icon(ic)); x.onclick = fn; bar.append(x); };
   const e = sel && el(sel), l = sel && cur.links.find(x => x.id === sel);
   if (lasso && !group.size) bar.append(mk('p', '', 'Ein Rechteck über die Elemente ziehen'));
   else if (lasso) {
-    bar.append(mk('p', 'many', count() + ' ausgewählt')); b('cut', 'Ausschneiden', () => copy(true)); b('copy', 'Kopieren', () => copy());
+    bar.append(mk('p', 'many', count() + ' ausgewählt')); b('cut', 'Ausschneiden', () => copy(true)); b('copy', 'Kopieren', () => copy()); dye();
     if (page !== MAIN) b('main', 'Auf die Hauptseite kopieren', () => { putBeside(members().map(e => { const [x, y] = at(e); return { ...measured(e), x, y }; })); toast('Auf die Hauptseite kopiert'); });
     b('del', 'Löschen', remove);
   }
   else if (tool) bar.append(mk('p', '', 'Zwischen Elementen oder frei auf der Fläche ziehen'));
   else if (e) {
     if (e.type === 'text') for (const [s, t] of [['rect', 'Eckiger Rahmen'], ['oval', 'Ovaler Rahmen']]) b(s, t, () => { e.shape = s; style(e); if (!editing) commit(); drawWires(); drawBar(); }, e.shape === s);
-    if (!editing) { b('pen', 'Bearbeiten', () => edit(e.id)); b('copy', 'Duplizieren', () => { const c = { ...e, id: Store.id(), x: e.x + 30, y: e.y + 30 }; cur.els.push(c); addNode(c); rehome(c); commit(); select(c.id); }); }
+    if (!editing) { dye(); b('pen', 'Bearbeiten', () => edit(e.id)); b('copy', 'Duplizieren', () => { const c = { ...e, id: Store.id(), x: e.x + 30, y: e.y + 30 }; cur.els.push(c); addNode(c); rehome(c); commit(); select(c.id); }); }
     b('del', 'Löschen', remove);
   } else if (l) {
     for (const [k, t] of [['line', 'Strich'], ['arrow', 'Pfeil'], ['both', 'Beidseitiger Pfeil']]) b(k, t, () => { l.kind = k; commit(); drawWires(); drawBar(); }, l.kind === k);
@@ -541,11 +562,12 @@ function drawBar() {
     if (loose(l.id)) b('copy', 'Duplizieren', () => { const c = unhook(l); for (const e of c.els) { e.x += 30; e.y += 30; cur.els.push(e); addNode(e); } settleGroup(c.els); cur.links.push(...c.links); commit(); select(c.links[0].id); });
     b('del', 'Löschen', remove);
   }
+  if (editing || !dyed().length) tinting = false; if (tinting) drawTint(); bar.classList.toggle('open', tinting);
   bar.hidden = !bar.childNodes.length; barSpot();
 }
 function barSpot() { // Leiste nach oben, wenn sie die Auswahl unten verdecken würde
   const l = sel && linkOf(sel), ns = (group.size ? [...group] : l ? [l.a, l.b] : [sel]).map(id => nodes.get(id)).filter(Boolean), s = stage.getBoundingClientRect(), rs = ns.map(n => n.getBoundingClientRect());
-  bar.classList.toggle('top', rs.length > 0 && Math.max(...rs.map(r => r.bottom)) > s.bottom - 84 && Math.min(...rs.map(r => r.top)) > s.top + 84);
+  const h = bar.offsetHeight + 30; bar.classList.toggle('top', rs.length > 0 && Math.max(...rs.map(r => r.bottom)) > s.bottom - h && Math.min(...rs.map(r => r.top)) > s.top + h);
 }
 bar.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); }); // Tastatur offen lassen
 function remove() {
@@ -564,12 +586,28 @@ const seg = window.Intl?.Segmenter ? new Intl.Segmenter('de', { granularity: 'gr
 const isEmoji = s => /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(s);
 const lastEmoji = s => (seg ? Array.from(seg.segment(s), x => x.segment) : Array.from(s)).filter(isEmoji).pop();
 const PICKS = '💡 ❗ ❓ ⭐ ❤️ 🔥 ✅ ❌ ⚠️ 📌 🔑 🎯 📖 📚 ✏️ 📝 🔍 💬 💭 🗣️ 🧠 👀 👍 👎 👏 🙏 💪 🤝 👤 👥 👑 🙂 😀 😂 🥹 😍 🥰 😎 🤔 🤯 😮 😢 😭 😡 😱 😴 🙄 😬 😇 🤩 🥳 😈 💀 👻 🤖 🚀 ⏳ ⏰ 📅 📈 📉 📊 💰 🏆 🎉 🎁 🎵 🎨 🎬 📷 💻 📱 🔒 🔓 🔗 🧩 ⚖️ 🔨 🛠️ 🧪 🧬 💊 ⚔️ 🛡️ 💣 🏠 🏰 🏫 🏥 ⛪ 🌍 🗺️ 🧭 ⛰️ 🏝️ 🌊 🌙 ☀️ 🌧️ ❄️ ⚡ 🌈 🌱 🌳 🌹 🌻 🍎 🍞 ☕ 🍷 🐶 🐱 🦊 🐺 🦁 🐍 🐦 🦋 🐝 🐟 🚗 ✈️ 🚂 ⛵ 🚪 🕯️ 🗡️ 👶 👨 👩 👴 👵 💍 💔 ⚰️ ➕ ➖ ♻️ 💯 🔴 🟢 🟡 ⚫ ⚪'.split(' ');
+// Suche in emoji.js. Umlaute gelten in beiden Schreibweisen, ü findet man also mit ü, u und ue.
+const bare = s => s.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, ''), long = s => bare(s.toLowerCase().replace(/[äöü]/g, c => ({ ä: 'ae', ö: 'oe', ü: 'ue' })[c]));
+const often = c => PICKS.indexOf(c) + 1 || 999; // die Vorauswahl steht bei gleichem Rang vorn
+let emojiList = null;
+function findEmoji(text) {
+  emojiList ||= (typeof EMOJIS === 'string' ? EMOJIS.split('\n') : []).map(l => { const [c, name, ...tags] = l.split('|'), f = s => ' ' + (bare(s) + ' ' + long(s)).replace(/[^\p{L}\p{N}]+/gu, ' ') + ' '; return { c, name, parts: [f(name), ...tags.map(f)] }; });
+  // Rang je Wort: ganzes Wort vor Wortanfang vor Wortmitte, Name vor deutschen vor englischen Suchwörtern
+  const rank = (parts, w) => { let best = 99; parts.forEach((p, i) => { const how = p.includes(' ' + w + ' ') ? 0 : p.includes(' ' + w) ? 1 : w.length > 2 && p.includes(w) ? 2 : 9; if (how < 9) best = Math.min(best, how * 3 + i); }); return best; };
+  const find = ws => ws.length ? emojiList.map(e => { let r = 0; for (const w of ws) { const n = rank(e.parts, w); if (n === 99) return null; r += n; } return { ...e, r }; }).filter(Boolean).sort((a, b) => a.r - b.r || often(a.c) - often(b.c)).slice(0, 160).map(e => [e.c, e.name]) : [];
+  const ws = bare(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean), hits = find(ws);
+  if (hits.length > 12) return hits; const seen = new Set(hits.map(h => h[0]));
+  return hits.concat(find(ws.map(w => w.length > 4 ? w.replace(/(en|er|es|e|n|s)$/, '') : w)).filter(h => !seen.has(h[0]))); // dahinter Mehrzahl und Beugung
+}
 function pickEmoji(id) { // eigenes Fenster: bleibt offen, auch wenn die Emoji-Palette von macOS den Fokus nimmt
   const take = c => { const e = cur && el(id); closeDlg(); if (!e) return; e.char = c; nodes.get(id).querySelector('.c').textContent = c; commit(); drawWires(); };
-  const i = mk('input'); i.id = 'emoji'; i.autocomplete = 'off'; i.placeholder = 'Emoji eingeben'; i.setAttribute('aria-label', 'Emoji eingeben');
-  const hint = mk('p', '', isTouch ? 'Für alle Emojis: ins Feld tippen und zur Emoji-Tastatur wechseln.' : 'Für alle Emojis: Ctrl + Cmd + Leertaste drücken.'); hint.style.margin = '8px 0 0'; hint.style.fontSize = '14px';
-  i.oninput = ev => { const c = lastEmoji(i.value); if (c) take(c); else if (i.value && !ev.isComposing) { i.value = ''; hint.textContent = 'Das war kein Emoji. ' + (isTouch ? 'Wechsle auf der Tastatur zu 🙂.' : 'Drück Ctrl + Cmd + Leertaste.'); } };
-  const g = mk('div', 'picks'); g.append(...PICKS.map(c => btn(c, () => take(c), '')));
+  const i = mk('input'); i.id = 'emoji'; i.autocomplete = 'off'; i.placeholder = 'Suchen, z. B. Herz'; i.setAttribute('aria-label', 'Emoji suchen oder eingeben'); i.enterKeyHint = 'done';
+  const hint = mk('p', '', isTouch ? 'Oder Emoji über die Tastatur eingeben.' : 'Oder alle Emojis zeigen: Ctrl + Cmd + Leertaste.'); hint.style.margin = '8px 0 0'; hint.style.fontSize = '14px';
+  const g = mk('div', 'picks'), show = list => { g.replaceChildren(...(list.length ? list.map(([c, name]) => { const b = btn(c, () => take(c), ''); if (name) b.title = name, b.setAttribute('aria-label', name); return b; }) : [mk('p', 'nix', 'Nichts gefunden. Versuch ein anderes Wort.')])); g.scrollTop = 0; };
+  const start = () => show(PICKS.map(c => [c])); start();
+  i.oninput = () => { const c = lastEmoji(i.value); if (c) take(c); else if (i.value.trim()) show(findEmoji(i.value)); else start(); };
+  i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (i.value.trim()) g.querySelector('button')?.click(); } };
+  dlg.classList.add('emojis');
   openDlg('Emoji wählen', i, hint, g); if (isTouch) document.activeElement?.blur(); else i.focus();
 }
 // Schreibmarke an die Stelle unter dem Zeiger setzen; neben dem Text zählt die nächstgelegene Stelle
@@ -614,7 +652,7 @@ function refit() {
   if (!cur || editing || naming || act || dlg.open || !stretched()) return;
   const y = view.y / view.k; arrange(); if (page === MAIN) return; const g = new Set(group); showPage(page); view.y = y * view.k; bound(); place(); if (g.size) setGroup(g);
 }
-new ResizeObserver(refit).observe(stage); dlg.addEventListener('close', refit);
+new ResizeObserver(refit).observe(stage); dlg.addEventListener('close', () => { dlg.classList.remove('emojis'); refit(); });
 vv?.addEventListener('resize', size); vv?.addEventListener('scroll', () => scrollTo(0, 0)); size();
 
 /* Zeiger auf der Fläche */
@@ -764,8 +802,8 @@ function pasteHere(text) { // Tastatur: beim Mauszeiger, sonst in die Mitte
 function menuAt(id, cx, cy) {
   finishEdit(); const many = id && group.has(id); if (!many) { setLasso(false); select(id || null); } const [gx, gy] = toWorld(cx, cy), b = (t, fn, off) => { const x = btn(t, () => { hideCtx(); fn(); }, ''); x.setAttribute('role', 'menuitem'); x.disabled = !!off; ctx.append(x); };
   ctx.replaceChildren();
-  if (many) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Löschen', remove); }
-  else if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); if (el(id)) b('Bearbeiten', () => edit(id)); }
+  if (many) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); if (dyed().length) b('Farbe', () => { tinting = true; drawBar(); }); b('Löschen', remove); }
+  else if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); if (el(id)) b('Bearbeiten', () => edit(id)); if (dyed().length) b('Farbe', () => { tinting = true; drawBar(); }); }
   else { b('Einsetzen', () => paste(gx, gy), !getClip()); b('Neuer Text', () => create('rect', gx, gy)); }
   ctx.hidden = false; const r = stage.getBoundingClientRect(), w = ctx.offsetWidth, h = ctx.offsetHeight, y = cy - r.top;
   ctx.style.left = clamp(cx - r.left - w / 2, 6, Math.max(6, r.width - w - 6)) + 'px'; ctx.style.top = (y - h - 18 > 6 ? y - h - 18 : y + 24) + 'px';
@@ -837,7 +875,7 @@ function drawTray() {
   $('chips').replaceChildren(...groups.map(([i, p, els]) => {
     const P = extent(p, els), g = mk('section'), row = mk('div', 'chiprow'), all = mk('button', 'chip whole');
     all.append(paint(sv('svg', { viewBox: `${P.x} 0 ${P.w} ${P.h}` }), els, cur.links), mk('span', '', titleOf(p, i))); all.title = 'Ganze Seite einfügen'; pull(all, els, () => putBeside(els)); g.append(all, row);
-    for (const e of els.filter(e => !isDot(e))) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); pull(c, [e], () => putNext([e])); row.append(c); }
+    for (const e of els.filter(e => !isDot(e))) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); if (e.rim) c.style.borderColor = rimOf(e); if (e.fill) c.style.background = fillOf(e); pull(c, [e], () => putNext([e])); row.append(c); }
     for (const l of cur.links) { const ds = els.filter(e => isDot(e) && (e.id === l.a || e.id === l.b)); if (ds.length < 2) continue;
       const c = mk('button', 'chip line'), r = around(ds), m = Math.max(r.w, r.h, 60) * .12 + 12; c.setAttribute('aria-label', 'Freie Linie einfügen'); c.append(paint(sv('svg', { viewBox: `${r.x - m} ${r.y - m} ${r.w + 2 * m} ${r.h + 2 * m}` }), ds, [l])); pull(c, ds, () => putNext(ds)); row.append(c); }
     return g;
