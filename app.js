@@ -63,6 +63,10 @@ function folderPic() {
   return s;
 }
 const dims = e => ({ w: e.mw || (e.type === 'emoji' ? e.size * 1.3 : 120), h: e.mh || (e.type === 'emoji' ? e.size * 1.2 : 50) });
+// Startgröße neuer Elemente: auf bildschirmfüllenden Flächen größer, damit sie im Verhältnis so wirken wie auf einem Blatt mit Rand
+const startSize = p => cur.pages.some(x => x.id === p && !x.land) ? { fs: 17, size: 56 } : { fs: 24, size: 80 };
+// Strichstärke wächst mit dem Element, normale Größe = 1
+const weight = e => clamp(e.type === 'emoji' ? e.size / 56 : (e.fs || 17) / 17, 1, 2), linkWeight = (a, b) => b ? (weight(a) + weight(b)) / 2 : weight(a);
 // Rahmen um Elemente, w/h kommen aus den gemerkten Maßen
 function around(els) {
   let a = 1e9, b = 1e9, c = -1e9, d = -1e9;
@@ -87,11 +91,11 @@ function thumb(d, pid) {
 }
 function paint(s, els, links) {
   const m = new Map(els.map(e => [e.id, e]));
-  for (const l of links) { if (!m.has(l.a) || !m.has(l.b)) continue; const g = sv('g', { stroke: 'var(--ink)', 'stroke-width': 2.5, fill: 'var(--ink)' }); wire(g, l.kind, ends(m.get(l.a), m.get(l.b)), true); s.append(g); }
+  for (const l of links) { if (!m.has(l.a) || !m.has(l.b)) continue; const f = linkWeight(m.get(l.a), m.get(l.b)), g = sv('g', { stroke: 'var(--ink)', 'stroke-width': 2.5 * f, fill: 'var(--ink)' }); wire(g, l.kind, ends(m.get(l.a), m.get(l.b)), true, f); s.append(g); }
   for (const e of els) {
     const { w, h } = dims(e);
     if (e.type === 'emoji') { const t = sv('text', { x: e.x, y: e.y, 'font-size': e.size, 'text-anchor': 'middle', 'dominant-baseline': 'central' }); t.textContent = e.char; s.append(t); continue; }
-    const at = { fill: 'var(--card)', stroke: 'var(--ink)', 'stroke-width': 2.5 };
+    const at = { fill: 'var(--card)', stroke: 'var(--ink)', 'stroke-width': 2.5 * weight(e) };
     s.append(e.shape === 'oval' ? sv('ellipse', { cx: e.x, cy: e.y, rx: w / 2, ry: h / 2, ...at }) : sv('rect', { x: e.x - w / 2, y: e.y - h / 2, width: w, height: h, rx: 10, ...at }));
     const max = Math.max(3, Math.floor((w - 24) / ((e.fs || 17) * .53))), line = e.text.split('\n')[0], t = sv('text', { x: e.x, y: e.y, 'font-size': e.fs || 17, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: 'var(--ink)' });
     t.textContent = line.length > max ? line.slice(0, max - 1) + '…' : line; s.append(t);
@@ -323,7 +327,7 @@ function addNode(e) {
 function style(e) {
   const n = nodes.get(e.id), [x, y] = at(e); n.style.left = x + 'px'; n.style.top = y + 'px';
   if (e.type === 'emoji') n.style.fontSize = e.size + 'px';
-  else { n.classList.toggle('oval', e.shape === 'oval'); n.style.fontSize = (e.fs || 17) + 'px'; n.classList.toggle('sized', !!e.w); n.style.width = e.w ? e.w + 'px' : ''; n.style.minHeight = e.h ? e.h + 'px' : ''; }
+  else { n.classList.toggle('oval', e.shape === 'oval'); n.style.fontSize = (e.fs || 17) + 'px'; n.style.borderWidth = Math.round(2 * weight(e)) + 'px'; n.classList.toggle('sized', !!e.w); n.style.width = e.w ? e.w + 'px' : ''; n.style.minHeight = e.h ? e.h + 'px' : ''; }
 }
 const box = e => { const n = nodes.get(e.id), [x, y] = at(e); return { x, y, type: e.type, shape: e.shape, mw: n.offsetWidth, mh: n.offsetHeight }; };
 // Punkt auf dem Rand von a in Richtung (dx,dy)
@@ -333,17 +337,18 @@ function edge(a, dx, dy) {
   return [a.x + dx * t, a.y + dy * t];
 }
 function ends(a, b) { const dx = b.x - a.x, dy = b.y - a.y, p = edge(a, dx, dy), q = edge(b, -dx, -dy); return (q[0] - p[0]) * dx + (q[1] - p[1]) * dy > 0 ? [...p, ...q] : [a.x, a.y, a.x, a.y]; }
-function wire(g, kind, [x1, y1, x2, y2], plain) {
+function wire(g, kind, [x1, y1, x2, y2], plain, f = 1) {
+  g.style.setProperty('--f', f);
   const L = Math.hypot(x2 - x1, y2 - y1); if (L < 1) return;
-  const ux = (x2 - x1) / L, uy = (y2 - y1) / L, s = Math.min(13, L / 2.2), head = (x, y, d) => sv('path', { class: 'hd', d: `M${x} ${y}L${x - d * ux * s - uy * s * .5} ${y - d * uy * s + ux * s * .5}L${x - d * ux * s + uy * s * .5} ${y - d * uy * s - ux * s * .5}Z` });
+  const ux = (x2 - x1) / L, uy = (y2 - y1) / L, s = Math.min(13 * f, L / 2.2), head = (x, y, d) => sv('path', { class: 'hd', d: `M${x} ${y}L${x - d * ux * s - uy * s * .5} ${y - d * uy * s + ux * s * .5}L${x - d * ux * s + uy * s * .5} ${y - d * uy * s - ux * s * .5}Z` });
   const a = kind === 'both' ? s * .8 : 0, b = kind !== 'line' ? s * .8 : 0, at = { x1: x1 + ux * a, y1: y1 + uy * a, x2: x2 - ux * b, y2: y2 - uy * b };
   if (!plain) g.append(sv('line', { class: 'hit', ...at }));
   g.append(sv('line', { class: 'w', ...at })); if (b) g.append(head(x2, y2, 1)); if (a) g.append(head(x1, y1, -1));
 }
 function drawWires(draft) {
   const bx = new Map(cur.els.map(e => [e.id, box(e)]));
-  wires.replaceChildren(...cur.links.filter(l => shown(el(l.a))).map(l => { const g = sv('g', { 'data-wire': l.id, class: sel === l.id ? 'sel' : '' }); wire(g, l.kind, ends(bx.get(l.a), bx.get(l.b))); return g; }));
-  if (draft) { const a = bx.get(draft.a), b = draft.b ? bx.get(draft.b) : null, g = sv('g', { class: 'draft' }); wire(g, tool, b ? ends(a, b) : [...edge(a, draft.x - a.x, draft.y - a.y), draft.x, draft.y], true); wires.append(g); }
+  wires.replaceChildren(...cur.links.filter(l => shown(el(l.a))).map(l => { const g = sv('g', { 'data-wire': l.id, class: sel === l.id ? 'sel' : '' }); wire(g, l.kind, ends(bx.get(l.a), bx.get(l.b)), false, linkWeight(el(l.a), el(l.b))); return g; }));
+  if (draft) { const a = bx.get(draft.a), b = draft.b ? bx.get(draft.b) : null, g = sv('g', { class: 'draft' }); wire(g, tool, b ? ends(a, b) : [...edge(a, draft.x - a.x, draft.y - a.y), draft.x, draft.y], true, linkWeight(el(draft.a), draft.b && el(draft.b))); wires.append(g); }
 }
 function place() {
   world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
@@ -448,8 +453,8 @@ function remove() {
   ids.forEach(id => { nodes.get(id)?.remove(); nodes.delete(id); }); commit(); select(null);
 }
 function create(kind, gx, gy) {
-  finishEdit(); setTool(null); const p = surface(gx), s = spots.get(p), x = gx - s.x, y = gy - s.y;
-  const e = kind === 'emoji' ? { id: Store.id(), p, type: 'emoji', char: '🙂', size: 56, x, y } : { id: Store.id(), p, type: 'text', text: '', shape: kind, x, y };
+  finishEdit(); setTool(null); const p = surface(gx), s = spots.get(p), x = gx - s.x, y = gy - s.y, { fs, size } = startSize(p);
+  const e = kind === 'emoji' ? { id: Store.id(), p, type: 'emoji', char: '🙂', size, x, y } : { id: Store.id(), p, type: 'text', text: '', shape: kind, fs, x, y };
   cur.els.push(e); addNode(e); rehome(e); commit(); edit(e.id);
 }
 
@@ -607,7 +612,7 @@ function copy(cut) {
 }
 function paste(gx, gy, text) {
   const c = getClip(); if (text == null && !c) return; finishEdit(); setTool(null);
-  const p = surface(gx), s = spots.get(p), src = text == null ? c.els : [{ id: '', type: 'text', text, shape: 'rect', x: 0, y: 0 }], r = around(src), ids = new Map(src.map(e => [e.id, Store.id()]));
+  const p = surface(gx), s = spots.get(p), src = text == null ? c.els : [{ id: '', type: 'text', text, shape: 'rect', fs: startSize(p).fs, x: 0, y: 0 }], r = around(src), ids = new Map(src.map(e => [e.id, Store.id()]));
   const add = src.map(e => ({ ...structuredClone(e), id: ids.get(e.id), p, x: gx - s.x + e.x - r.x - r.w / 2, y: gy - s.y + e.y - r.y - r.h / 2 }));
   cur.els.push(...add); add.forEach(addNode); if (add.length > 1) settleGroup(add, true); else rehome(add[0]);
   if (text == null) cur.links.push(...c.links.map(l => ({ ...l, id: Store.id(), a: ids.get(l.a), b: ids.get(l.b) })));
@@ -709,7 +714,7 @@ document.querySelectorAll('[data-tool]').forEach(b => {
   b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); s = [e.clientX, e.clientY]; b.setPointerCapture(e.pointerId); });
   b.addEventListener('pointermove', e => {
     if (!s) return;
-    if (!g) { if (Math.hypot(e.clientX - s[0], e.clientY - s[1]) < 8) return; finishEdit(); g = mk('div', kind === 'emoji' ? 'emoji' : 'text ' + kind); g.id = 'ghost'; if (kind === 'emoji') { g.textContent = '🙂'; g.style.fontSize = 56 * view.k + 'px'; } else { g.append(mk('div', 't')); g.style.scale = view.k; } document.body.append(g); }
+    if (!g) { if (Math.hypot(e.clientX - s[0], e.clientY - s[1]) < 8) return; finishEdit(); g = mk('div', kind === 'emoji' ? 'emoji' : 'text ' + kind); g.id = 'ghost'; if (kind === 'emoji') { g.textContent = '🙂'; g.style.fontSize = startSize(page).size * view.k + 'px'; } else { const { fs } = startSize(page); g.append(mk('div', 't')); g.style.fontSize = fs + 'px'; g.style.borderWidth = Math.round(2 * weight({ fs })) + 'px'; g.style.scale = view.k; } document.body.append(g); }
     g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
   });
   b.addEventListener('pointerup', e => { if (!s) return; const drag = !!g; end(); if (!drag) return mid(); if (overStage(e)) create(kind, ...toWorld(e.clientX, e.clientY)); });

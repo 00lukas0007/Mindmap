@@ -134,10 +134,10 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #stage.linking{cursor:crosshair}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
 #wires{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible}
-#wires .w{stroke:var(--ink);stroke-width:2;fill:none;stroke-linecap:round;pointer-events:none}
+#wires .w{stroke:var(--ink);stroke-width:calc(2px*var(--f,1));fill:none;stroke-linecap:round;pointer-events:none}
 #wires .hd{fill:var(--ink);pointer-events:none}
 #wires .hit{stroke:transparent;stroke-width:26;pointer-events:stroke;cursor:pointer}
-#wires .sel .w{stroke:var(--acc);stroke-width:3}#wires .sel .hd{fill:var(--acc)}
+#wires .sel .w{stroke:var(--acc);stroke-width:calc(3px*var(--f,1))}#wires .sel .hd{fill:var(--acc)}
 #wires .draft{opacity:.6}
 .el{position:absolute;transform:translate(-50%,-50%);cursor:move}
 .linking .el{cursor:crosshair}
