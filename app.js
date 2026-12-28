@@ -53,11 +53,11 @@ function drawFinder() {
   const items = bin ? binned() : q ? Store.all().filter(d => d.name.toLocaleLowerCase('de').includes(q) || d.pages?.some(p => p.name?.toLocaleLowerCase('de').includes(q)) || [...(d.els || []), ...(d.main?.els || [])].some(e => (e.text || e.char || '').toLocaleLowerCase('de').includes(q))).sort((a, b) => b.updated - a.updated) : kids(here);
   if (picked) picked = new Set(items.map(d => d.id).filter(id => picked.has(id)));
   list.replaceChildren(...items.map(d => {
-    const w = mk('div', 'item ' + d.kind), o = mk('button', 'open'), pic = mk('span', 'pic'), nm = mk('span', 'nm', d.name), n = d.kind === 'folder' ? (bin ? withContent(d).length - 1 : under(d.id).length) : 0;
+    const w = mk('div', 'item ' + d.kind), o = mk('button', 'open'), pic = mk('span', 'pic'); w.dataset.item = d.id; const nm = mk('span', 'nm', d.name), n = d.kind === 'folder' ? (bin ? withContent(d).length - 1 : under(d.id).length) : 0;
     if (d.kind === 'folder') { if (!bin) w.dataset.into = d.id; pic.append(folderPic()); } else pic.append(thumb(d));
     if (d.pin && !bin) { const p = icon('pin'); p.setAttribute('aria-label', 'Angepinnt'); p.setAttribute('role', 'img'); nm.prepend(p); }
     o.append(pic, nm, mk('span', 'sub', d.kind === 'folder' ? (n === 1 ? '1 Objekt' : n + ' Objekte') : (d.pages.length === 1 ? '1 Seite' : d.pages.length + ' Seiten') + (d.updated > 1 && !bin ? ' · ' + when(d.updated) : '')));
-    if (picked) { o.setAttribute('aria-pressed', picked.has(d.id)); o.append(icon('check')); o.onclick = () => { picked.delete(d.id) || picked.add(d.id); o.setAttribute('aria-pressed', picked.has(d.id)); drawPicked(items); }; o.oncontextmenu = e => e.preventDefault(); w.append(o); return w; }
+    if (picked) { o.setAttribute('aria-pressed', picked.has(d.id)); o.append(icon('check')); o.onclick = () => { if (justDragged) return; picked.delete(d.id) || picked.add(d.id); o.setAttribute('aria-pressed', picked.has(d.id)); drawPicked(items); }; if (!bin) o.addEventListener('pointerdown', e => dragItem(e, d, w)); o.oncontextmenu = e => e.preventDefault(); w.append(o); return w; }
     o.onclick = () => { if (justDragged) return; if (bin) binMenu(d); else go((d.kind === 'folder' ? 'f-' : 'b-') + d.id); };
     if (!bin) o.addEventListener('pointerdown', e => dragItem(e, d, w));
     o.oncontextmenu = e => { e.preventDefault(); if (bin) binMenu(d); else if (!byTouch) itemMenu(d); };
@@ -162,15 +162,17 @@ function removeItems(ds) {
   toast(label(ds) + ' im Papierkorb', 'Rückgängig', () => { gone.forEach(x => Store.save({ ...x })); drawFinder(); });
 }
 // Auf einen Ordner oder den Pfad ziehen: mit der Maus sofort, mit dem Finger nach kurzem Halten.
-// Halten und loslassen ohne zu ziehen öffnet das Menü.
+// Halten und loslassen ohne zu ziehen öffnet das Menü. Beim Auswählen gehen alle Ausgewählten mit, wie beim Lasso.
 let justDragged = false, lifted = false, byTouch = false;
 function dragItem(e, d, node) {
   byTouch = e.pointerType !== 'mouse'; if (e.button || !e.isPrimary || lifted) return;
-  const id = e.pointerId, sx = e.clientX, sy = e.clientY, touch = byTouch; let x = sx, y = sy, g = null, over = null, hold = 0, roll = 0;
-  const fits = t => { const p = t.dataset.into; return p !== d.id && p !== d.parent && !(p && inside(p, d.id)); };
-  const aim = () => { const t = document.elementFromPoint(x, y)?.closest('[data-into]'); over?.classList.remove('drop'); over = t && fits(t) ? t : null; over?.classList.add('drop'); };
+  const id = e.pointerId, sx = e.clientX, sy = e.clientY, touch = byTouch; let x = sx, y = sy, g = null, over = null, hold = 0, roll = 0, ds = [d];
+  const fits = t => { const p = t.dataset.into; return ds.some(d => (Store.get(d.parent) ? d.parent : '') !== p) && !ds.some(d => p && inside(p, d.id)); };
+  const aim = () => { const t = document.elementFromPoint(x, y)?.closest('[data-into]'); over?.classList.remove('drop'); over = t && fits(t) ? t : null; over?.classList.add('drop'); g.lastChild.textContent = over ? '→ ' + (Store.get(over.dataset.into)?.name || 'Mindmap') : ''; };
   const drag = () => {
-    g = mk('div', 'item', d.name); g.id = 'ghost'; document.body.append(g); node.classList.add('dragging');
+    if (picked) ds = [...new Set([...picked, d.id])].map(Store.get).filter(Boolean);
+    g = mk('div', 'item'); g.id = 'ghost'; g.append(mk('span', '', ds.length > 1 ? ds.length + ' Objekte' : d.name), mk('b')); document.body.append(g);
+    for (const n of list.children) n.classList.toggle('dragging', ds.some(d => d.id === n.dataset.item));
     document.querySelectorAll('#finder [data-into]').forEach(t => t.classList.toggle('can', fits(t)));
     roll = setInterval(() => { const r = list.getBoundingClientRect(), v = y > r.bottom - 60 ? 8 : y < r.top + 40 && y > r.top - 10 ? -8 : 0; if (v) { list.scrollTop += v; aim(); } }, 16);
   };
@@ -182,11 +184,11 @@ function dragItem(e, d, node) {
   };
   const end = () => {
     clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', stop);
-    g?.remove(); node.classList.remove('dragging', 'held'); over?.classList.remove('drop'); document.querySelectorAll('.can').forEach(t => t.classList.remove('can'));
+    g?.remove(); node.classList.remove('held'); document.querySelectorAll('.dragging').forEach(n => n.classList.remove('dragging')); over?.classList.remove('drop'); document.querySelectorAll('.can').forEach(t => t.classList.remove('can'));
     if (lifted) { justDragged = true; setTimeout(() => justDragged = lifted = false, touch ? 60 : 0); }
   };
   const stop = ev => { if (ev.pointerId === id) end(); };
-  const up = ev => { if (ev.pointerId !== id) return; const was = lifted, to = over; end(); if (to) moveTo([d], to.dataset.into); else if (was && !g) itemMenu(d); };
+  const up = ev => { if (ev.pointerId !== id) return; const was = lifted, to = over; end(); if (to) moveTo(ds, to.dataset.into); else if (was && !g && !picked) itemMenu(d); };
   if (touch) hold = setTimeout(() => { lifted = true; node.classList.add('held'); }, 420);
   addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', stop);
 }
