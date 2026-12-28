@@ -98,7 +98,8 @@ function folderPic() {
 }
 const dims = e => e.type === 'dot' ? { w: 0, h: 0 } : ({ w: e.mw || (e.type === 'emoji' ? e.size * 1.3 : 120), h: e.mh || (e.type === 'emoji' ? e.size * 1.2 : 50) });
 // Startgröße neuer Elemente: auf bildschirmfüllenden Flächen größer, damit sie im Verhältnis so wirken wie auf einem Blatt mit Rand
-const startSize = p => cur.pages.some(x => x.id === p && !x.land) ? { fs: 17, size: 56 } : { fs: 24, size: 66 };
+// Text ohne Rahmen fängt etwas kleiner an.
+const startSize = (p, kind) => cur.pages.some(x => x.id === p && !x.land) ? { fs: kind === 'bare' ? 14 : 17, size: 56 } : { fs: kind === 'bare' ? 20 : 24, size: 66 };
 // Strichstärke wächst mit dem Element, normale Größe = 1
 const weight = e => clamp(e.type === 'emoji' ? e.size / 56 : (e.fs || 17) / 17, 1, 2), linkWeight = (a, b) => isDot(a) !== isDot(b) ? weight(isDot(a) ? b : a) : (weight(a) + weight(b)) / 2;
 const isDot = e => e?.type === 'dot'; // unsichtbares Element am freien Ende einer Linie, gehört genau zu dieser
@@ -578,7 +579,7 @@ function remove() {
   ids.forEach(id => { nodes.get(id)?.remove(); nodes.delete(id); }); commit(); select(null);
 }
 function create(kind, gx, gy) {
-  finishEdit(); setTool(null); const p = surface(gx), s = spots.get(p), x = gx - s.x, y = gy - s.y, { fs, size } = startSize(p);
+  finishEdit(); setTool(null); const p = surface(gx), s = spots.get(p), x = gx - s.x, y = gy - s.y, { fs, size } = startSize(p, kind);
   const e = kind === 'emoji' ? { id: Store.id(), p, type: 'emoji', char: '🙂', size, x, y } : { id: Store.id(), p, type: 'text', text: '', shape: kind, fs, x, y };
   cur.els.push(e); addNode(e); rehome(e); commit(); edit(e.id);
 }
@@ -912,7 +913,7 @@ document.querySelectorAll('[data-tool]').forEach(b => {
   b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); s = [e.clientX, e.clientY]; b.setPointerCapture(e.pointerId); });
   b.addEventListener('pointermove', e => {
     if (!s) return;
-    if (!g) { if (Math.hypot(e.clientX - s[0], e.clientY - s[1]) < 8) return; finishEdit(); g = mk('div', kind === 'emoji' ? 'emoji' : 'text ' + kind); g.id = 'ghost'; if (kind === 'emoji') { g.textContent = '🙂'; g.style.fontSize = startSize(page).size * view.k + 'px'; } else { const { fs } = startSize(page); g.append(mk('div', 't')); g.style.fontSize = fs + 'px'; g.style.borderWidth = Math.round(2 * weight({ fs })) + 'px'; g.style.scale = view.k; } document.body.append(g); }
+    if (!g) { if (Math.hypot(e.clientX - s[0], e.clientY - s[1]) < 8) return; finishEdit(); g = mk('div', kind === 'emoji' ? 'emoji' : 'text ' + kind); g.id = 'ghost'; if (kind === 'emoji') { g.textContent = '🙂'; g.style.fontSize = startSize(page).size * view.k + 'px'; } else { const { fs } = startSize(page, kind); g.append(mk('div', 't')); g.style.fontSize = fs + 'px'; g.style.borderWidth = Math.round(2 * weight({ fs })) + 'px'; g.style.scale = view.k; } document.body.append(g); }
     g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
   });
   b.addEventListener('pointerup', e => { if (!s) return; const drag = !!g; end(); if (!drag) return mid(); if (overStage(e)) create(kind, ...toWorld(e.clientX, e.clientY)); });
