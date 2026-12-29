@@ -355,11 +355,37 @@ function nameTab(b, id) {
   f.oninput = fit; f.onblur = () => done(true); f.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) done(true); else if (e.key === 'Escape') done(false); };
   fit(); b.replaceWith(f); f.focus(); f.select();
 }
+/* Reihenfolge ändern: Reiter mit der Maus ziehen, mit dem Finger erst kurz halten, sonst rollt die Leiste */
+let sliding = null; // gezogener Reiter
+function slideTab(e, b, id) {
+  if (e.button || !e.isPrimary || sliding || cur.pages.length < 2) return;
+  const t = $('tablist'), touch = e.pointerType !== 'mouse', pid = e.pointerId, sx = e.clientX, sy = e.clientY, from = cur.pages.findIndex(p => p.id === id); let x = sx, to = from, moved = false, hold = 0, roll = 0, tabs, s0;
+  const lift = () => { finishEdit(); sliding = b; s0 = t.scrollLeft; tabs = [...t.children].slice(1).map(n => { const r = n.getBoundingClientRect(); return { n, l: r.left + s0, w: r.width }; }); t.classList.add('sliding'); b.classList.add('slid'); };
+  const show = () => { // Lage in der Leiste, auch wenn sie dabei weiterrollt
+    const me = tabs[from], first = tabs[0].l, end = tabs.at(-1).l + tabs.at(-1).w, l = clamp(me.l + x - sx + t.scrollLeft - s0, first, end - me.w), gap = 2;
+    to = tabs.filter((o, i) => i !== from && o.l + o.w / 2 < (i < from ? l : l + me.w)).length; // die vordere Kante zählt, so geht es auch an breiten Reitern vorbei
+    tabs.forEach((o, i) => { o.n.style.transform = i === from ? `translateX(${l - me.l}px)` : i < from && i >= to ? `translateX(${me.w + gap}px)` : i > from && i <= to ? `translateX(${-me.w - gap}px)` : ''; });
+  };
+  const start = () => { if (!sliding) lift(); moved = true; roll = setInterval(() => { const r = t.getBoundingClientRect(), a = t.firstChild.getBoundingClientRect().right, v = x < a + 24 ? -7 : x > r.right - 24 ? 7 : 0, was = t.scrollLeft; if (v) { t.scrollLeft = clamp(was + v, 0, t.scrollWidth - t.clientWidth); if (t.scrollLeft !== was) show(); } }, 16); };
+  const mv = ev => { if (ev.pointerId !== pid) return; x = ev.clientX; const far = Math.hypot(x - sx, ev.clientY - sy); if (touch && !sliding) { if (far > 10) end(); return; } if (!moved) { if (far < 6) return; start(); } show(); };
+  const end = () => { clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', stop); if (!sliding) return; sliding = null; t.classList.remove('sliding'); b.classList.remove('slid'); tabs.forEach(o => o.n.style.transform = ''); if (moved) { justDragged = true; setTimeout(() => justDragged = false, touch ? 60 : 0); } setTimeout(() => { settle(); refit(); }); };
+  const stop = ev => { if (ev.pointerId === pid) end(); }, up = ev => { if (ev.pointerId !== pid) return; const go = sliding && moved && to !== from; end(); if (go && cur) movePage(id, to); };
+  if (touch) hold = setTimeout(lift, 300);
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', stop);
+}
+for (const n of ['touchmove', 'touchend']) $('tablist').addEventListener(n, e => { if (sliding && (n === 'touchmove' || sliding.style.transform) && e.cancelable) e.preventDefault(); }, { passive: false });
+$('tablist').addEventListener('contextmenu', e => e.preventDefault());
+function movePage(id, to) { // die offene Seite bleibt offen und steht still
+  const from = cur.pages.findIndex(p => p.id === id), p = cur.pages[from], was = titleOf(p, from), l = spots.get(page).l; cur.pages.splice(from, 1); cur.pages.splice(to, 0, p); commit(); draw();
+  if (page !== MAIN) { view.x -= (spots.get(page).l - l) * view.k; bound(); place(); saveView(); } if (sel) select(sel);
+  if (!p.name) toast(`„${was}“ ist jetzt „${titleOf(p, to)}“`, 'Rückgängig', () => cur && undo()); // ohne eigenen Namen zählt die Stelle
+}
 function drawTabs() {
-  if (naming) return;
+  if (naming || sliding) return;
   const t = $('tablist'), over = !$('over').hidden, tab = (id, name) => {
     const b = mk('button', '', id === MAIN ? null : name), on = id === page && !over; if (id === MAIN) { b.append(icon('main')); b.title = name; b.setAttribute('aria-label', name); } if (on) b.setAttribute('aria-current', 'page');
-    b.onclick = () => { finishEdit(); if (!$('over').hidden) { showOver(false); showPage(id); } else if (id !== page) flip(id); else if (id !== MAIN) nameTab(b, id); else showPage(MAIN, true); }; if (on) b.title = id === MAIN ? 'Alles zeigen' : 'Zum Umbenennen klicken'; t.append(b);
+    if (id !== MAIN) b.onpointerdown = e => slideTab(e, b, id);
+    b.onclick = () => { if (justDragged) return; finishEdit(); if (!$('over').hidden) { showOver(false); showPage(id); } else if (id !== page) flip(id); else if (id !== MAIN) nameTab(b, id); else showPage(MAIN, true); }; if (on) b.title = id === MAIN ? 'Alles zeigen' : 'Zum Umbenennen klicken'; t.append(b);
     if (on) requestAnimationFrame(() => { if (id === MAIN) return; const r = b.getBoundingClientRect(), a = t.firstChild.getBoundingClientRect().right, z = t.getBoundingClientRect().right; if (r.left < a) t.scrollLeft += r.left - a - 2; else if (r.right > z) t.scrollLeft += r.right - z; });
   };
   const was = t.scrollLeft; t.replaceChildren(); tab(MAIN, 'Hauptseite'); cur.pages.forEach((p, i) => tab(p.id, titleOf(p, i))); t.scrollLeft = was;
@@ -688,7 +714,7 @@ function size() { if (vv && vv.scale <= 1.01) document.documentElement.style.set
 const stretched = () => stage.clientWidth && (stage.clientWidth !== frame.W || stage.clientHeight !== frame.H);
 function arrange() { drawPages(); cur.els.forEach(style); drawWires(); }
 function refit() {
-  if (!cur || editing || naming || act || dlg.open || !stretched()) return;
+  if (!cur || editing || naming || sliding || act || dlg.open || !stretched()) return;
   const y = view.y / view.k; arrange(); if (page === MAIN) return; const g = new Set(group); showPage(page); view.y = y * view.k; bound(); place(); if (g.size) setGroup(g);
 }
 new ResizeObserver(refit).observe(stage); dlg.addEventListener('close', () => { dlg.classList.remove('emojis'); refit(); });
@@ -997,7 +1023,7 @@ Store.onChange(d => {
 });
 // Fassung von außen erst zeigen, wenn keine eigene Eingabe läuft
 function settle() {
-  if (!stale || !cur || editing || act) return; stale = false; const d = Store.get(cur.id); if (!d) return;
+  if (!stale || !cur || editing || act || sliding) return; stale = false; const d = Store.get(cur.id); if (!d) return;
   cur = join(d); undoS = []; redoS = []; last = snap(); const was = page, s0 = spots.get(page); layout(); const s1 = spots.get(page); $('title').textContent = cur.name;
   if (!el(sel) && !cur.links.some(l => l.id === sel)) sel = null; const s = sel; draw(); if (s) select(s); if (was !== page || s0?.k !== s1.k || s0?.x !== s1.x) showPage(page);
 }
