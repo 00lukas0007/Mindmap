@@ -219,10 +219,14 @@ $('q').oninput = drawFinder;
 const STATE = { off: 'Nicht verbunden. Alles liegt nur auf diesem Gerät.', wait: 'Wird abgeglichen …', ok: 'Verbunden und abgeglichen.' };
 let syncUi = null;
 function drawSync() {
-  const { state, msg } = Sync.state(); $('backup').classList.toggle('alert', state === 'bad');
+  const { state, msg, account, last, books } = Sync.state(); $('backup').classList.toggle('alert', state === 'bad');
   if (!syncUi || !dlg.open || !dlg.contains(syncUi)) return;
   const kids = [mk('p', state === 'bad' ? 'danger' : '', msg || STATE[state])];
-  if (Sync.on()) kids.push(row(btn('Trennen', Sync.disconnect), btn('Jetzt abgleichen', Sync.run, 'btn main')));
+  if (Sync.on()) {
+    if (last) kids.push(mk('p', '', `Zuletzt um ${new Date(last).toLocaleTimeString('de', { hour: '2-digit', minute: '2-digit' })}. ${account ? `GitHub-Konto: ${account}. ` : ''}Hier ${books === 1 ? 'liegt 1 Notizbuch' : `liegen ${books} Notizbücher`}.`),
+      mk('p', '', 'Konto und Anzahl müssen auf allen Geräten gleich sein. Safari und die App auf dem Home-Bildschirm oder im Dock zählen als eigene Geräte und müssen einzeln verbunden werden.'));
+    kids.push(row(btn('Trennen', Sync.disconnect), btn('Jetzt abgleichen', Sync.check, 'btn main')));
+  }
   else {
     const f = mk('form'), i = mk('input'), s = mk('button', 'btn main', 'Verbinden'), ft = Sync.frosty();
     i.id = 'token'; i.type = 'password'; i.placeholder = 'GitHub-Token (ghp_…)'; i.autocomplete = 'off'; i.setAttribute('aria-label', 'GitHub-Token'); s.type = 'submit';
