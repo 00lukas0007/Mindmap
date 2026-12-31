@@ -493,7 +493,7 @@ function drawWires(draft) {
   const bx = new Map(cur.els.map(e => [e.id, box(e)])), at = e => e.id ? bx.get(e.id) : e;
   wires.replaceChildren(...cur.links.filter(l => l.id !== draft?.id && shown(el(l.a))).map(l => { const g = sv('g', { 'data-wire': l.id }); if (l.rim) g.style.setProperty('--pen', rimOf(l)); wire(g, l.kind, ends(bx.get(l.a), bx.get(l.b), l.bend), false, linkWeight(el(l.a), el(l.b))); return g; }));
   if (draft) { const g = sv('g', { class: 'draft' }); if (draft.rim) g.style.setProperty('--pen', rimOf(draft)); wire(g, draft.kind, ends(at(draft.a), at(draft.b), draft.bend), true, linkWeight(draft.a, draft.b)); wires.append(g); }
-  mark(group); drawKnobs(draft);
+  mark(group); drawKnobs(draft); drawFrame();
 }
 function mark(ids) { for (const g of wires.children) { const id = g.dataset.wire, l = id && linkOf(id); if (l) g.classList.toggle('sel', sel === id || dotsOf(l).some(e => ids.has(e.id))); } }
 function drawKnobs(draft) { // Griffe an den Enden der ausgewählten Linie, beim Bogen auch in der Mitte
@@ -551,8 +551,33 @@ function setLasso(on) {
   lasso = on; group.clear(); stage.classList.toggle('lassoing', on); $('lasso').setAttribute('aria-pressed', on); drawGroup();
 }
 function setGroup(ids) { if (!lasso) setLasso(true); group.clear(); ids.forEach(id => group.add(id)); drawGroup(); }
-function drawGroup() { nodes.forEach((n, id) => n.classList.toggle('grp', group.has(id))); mark(group); drawBar(); }
+function drawGroup() { nodes.forEach((n, id) => n.classList.toggle('grp', group.has(id))); mark(group); drawFrame(); drawBar(); }
 const members = () => [...group].map(el);
+// Rahmen um alles im Lasso, an seiner Ecke zieht man die ganze Gruppe größer oder kleiner
+const gbox = mk('div'); gbox.id = 'gbox'; gbox.hidden = true; gbox.append(mk('div', 'grip'));
+const reach = () => around([...members().map(box), ...cur.links.filter(l => l.bend && group.has(l.a) && group.has(l.b)).map(l => { const [x, y] = along(run(l), .5); return { type: 'dot', x, y }; })]);
+function drawFrame() {
+  const es = lasso && cur && act?.k !== 'lasso' ? members().filter(Boolean) : []; gbox.hidden = !es.length || es.length < group.size || !shown(es[0]); if (gbox.hidden) return;
+  const r = reach(), s = spots.get(es[0].p), p = 12, m = 14 / view.k; let x = r.x + r.w + p, y = r.y + r.h + p;
+  if (es[0].p !== MAIN) { x = Math.min(x, s.l + s.w - m); y = Math.min(y, s.y + s.h - m); } // der Griff bleibt auf dem Blatt
+  gbox.style.cssText = `left:${r.x - p}px;top:${r.y - p}px;width:${x - r.x + p}px;height:${y - r.y + p}px`; if (gbox.parentNode !== world) world.append(gbox);
+}
+// Was beim Ziehen am Griff gilt: Ausgangslage und die Grenzen, in denen alle Elemente ihr Verhältnis behalten
+function holdGroup() {
+  const es = members(), r = reach(), s = spots.get(es[0].p); let lo = .05, hi = 50;
+  for (const e of es) if (!isDot(e)) { const [v, a, b] = e.type === 'emoji' ? [e.size, 24, 600] : [e.fs || 17, 8, 200]; lo = Math.max(lo, a / v); hi = Math.min(hi, b / v); }
+  if (es[0].p !== MAIN) hi = Math.min(hi, (s.w - 16) / (r.w || 1), (s.h - 16) / (r.h || 1));
+  return { r, lo: Math.min(lo, 1), hi: Math.max(hi, 1), was: es.map(e => ({ e, o: { ...e }, at: at(e) })) };
+}
+const letGo = ({ was }) => { for (const { e, o } of was) { for (const k in e) if (!(k in o)) delete e[k]; Object.assign(e, o); style(e); } };
+function scaleGroup({ r, lo, hi, was }, dx, dy) { // die Ecke oben links bleibt stehen
+  const f = clamp(1 + (dx * r.w + dy * r.h) / (r.w ** 2 + r.h ** 2 || 1), lo, hi);
+  for (const { e, o, at: [x, y] } of was) {
+    const s = spots.get(o.p); e.p = o.p; e.x = r.x + (x - r.x) * f - s.x; e.y = r.y + (y - r.y) * f - s.y;
+    if (e.type === 'emoji') e.size = o.size * f; else scale(e, o, f); style(e);
+  }
+  if (f !== 1) settleGroup(was.map(m => m.e)); drawWires();
+}
 $('lasso').onclick = () => setLasso(!lasso);
 function caught([x, y], [u, v]) { // alles, was das Rechteck berührt, wie auf dem Schreibtisch vom Mac
   const l = Math.min(x, u), r = Math.max(x, u), t = Math.min(y, v), b_ = Math.max(y, v);
@@ -734,7 +759,8 @@ stage.addEventListener('pointerdown', e => {
   if (ptr.size === 2) { cancelAct(); const [a, b] = [...ptr.values()]; act = { k: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z: view.k, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
   if (ptr.size > 2) return;
   const n = e.target.closest('.el'), w = e.target.closest('[data-wire]'), knob = e.target.closest('.knob'), x = n && el(n.dataset.id);
-  act = { k: e.button === 1 ? 'pan' : lasso ? (x ? group.has(x.id) : w && dotsOf(linkOf(w.dataset.wire)).some(e => group.has(e.id))) ? 'group' : 'lasso' : tool ? 'link' : knob ? (knob.dataset.end === 'mid' ? 'bow' : 'end') : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : loose(w?.dataset.wire) ? 'wire' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: knob ? sel : w?.dataset.wire, end: knob?.dataset.end, on: !!x && sel === x.id, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
+  act = { k: e.button === 1 ? 'pan' : lasso ? e.target.closest('.grip') ? 'scale' : (x ? group.has(x.id) : w && dotsOf(linkOf(w.dataset.wire)).some(e => group.has(e.id))) ? 'group' : 'lasso' : tool ? 'link' : knob ? (knob.dataset.end === 'mid' ? 'bow' : 'end') : e.target.closest('.grip') ? 'size' : e.target.closest('.side') ? 'side' : x ? 'move' : loose(w?.dataset.wire) ? 'wire' : 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, e: x, w: knob ? sel : w?.dataset.wire, end: knob?.dataset.end, on: !!x && sel === x.id, moved: false, slop: e.pointerType === 'mouse' ? 3 : 8, was: x && { ...x } };
+  if (act.k === 'scale') act.hold = holdGroup();
   if (act.k === 'group') act.all = members().map(e => ({ e, x: e.x, y: e.y }));
   if (act.k === 'bow') { const l = linkOf(act.w), [x, y] = along(run(l), .5), [u, v] = toWorld(e.clientX, e.clientY); act.bend = l.bend; act.off = [x - u, y - v]; }
   if (act.k === 'wire') act.all = dotsOf(linkOf(act.w)).map(e => ({ e, x: e.x, y: e.y }));
@@ -751,8 +777,9 @@ stage.addEventListener('pointermove', e => {
   if (!act.moved) { if (Math.hypot(dx, dy) < act.slop) return; act.moved = true; if (act.k === 'pan') { const l = limits(); act.up = l.x[0] === l.x[1] && Math.abs(dy) > Math.abs(dx); } if (act.k === 'move' && sel !== act.e.id) select(act.e.id); if (act.k === 'wire' && sel !== act.w) select(act.w); }
   const k = view.k, x = act.e;
   if (act.k === 'group' || act.k === 'wire') { for (const m of act.all) { m.e.x = m.x + dx / k; m.e.y = m.y + dy / k; style(m.e); } drawWires(); return; }
+  if (act.k === 'scale') return scaleGroup(act.hold, dx / k, dy / k);
   if (act.k === 'lasso') {
-    if (!act.line) { act.line = sv('rect', { class: 'lasso', 'stroke-width': 1.5 / k }); wires.append(act.line); }
+    if (!act.line) { drawFrame(); act.line = sv('rect', { class: 'lasso', 'stroke-width': 1.5 / k }); wires.append(act.line); }
     const [x0, y0] = act.from, [x1, y1] = act.to = toWorld(e.clientX, e.clientY), at = { x: Math.min(x0, x1), y: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
     for (const n in at) act.line.setAttribute(n, at[n]); const ids = new Set(caught(act.from, act.to)); nodes.forEach((n, id) => n.classList.toggle('grp', ids.has(id))); mark(ids); return;
   }
@@ -779,7 +806,7 @@ function target(e, not) { // Treffer mit etwas Spielraum für Finger
   nodes.forEach((n, id) => { if (id === not || !shown(el(id)) || isDot(el(id))) return; const r = n.getBoundingClientRect(); if (e.clientX < r.left - p || e.clientX > r.right + p || e.clientY < r.top - p || e.clientY > r.bottom + p) return; const d = Math.hypot(e.clientX - (r.left + r.right) / 2, e.clientY - (r.top + r.bottom) / 2); if (d < bd) { bd = d; best = id; } });
   return best;
 }
-function cancelAct() { if (act?.k === 'lasso') drawGroup(); if (act?.k === 'bow') linkOf(act.w).bend = act.bend; if (act?.all) for (const m of act.all) { m.e.x = m.x; m.e.y = m.y; style(m.e); } else if (act?.was) { for (const k in act.e) if (!(k in act.was)) delete act.e[k]; Object.assign(act.e, act.was); style(act.e); } nodes.forEach(n => n.classList.remove('aim')); drawWires(); act = null; }
+function cancelAct() { if (act?.k === 'lasso') drawGroup(); if (act?.k === 'scale') letGo(act.hold); if (act?.k === 'bow') linkOf(act.w).bend = act.bend; if (act?.all) for (const m of act.all) { m.e.x = m.x; m.e.y = m.y; style(m.e); } else if (act?.was) { for (const k in act.e) if (!(k in act.was)) delete act.e[k]; Object.assign(act.e, act.was); style(act.e); } nodes.forEach(n => n.classList.remove('aim')); drawWires(); act = null; drawFrame(); }
 function up(e) {
   if (!ptr.delete(e.pointerId) || !act) return; const a = act; setTimeout(settle);
   if (a.k === 'pinch') { act = null; const r = [...ptr.values()][0]; if (r) act = { k: 'pan', x: r[0], y: r[1], vx: view.x, vy: view.y, moved: true, slop: 0 }; else saveView(); return; }
@@ -787,6 +814,7 @@ function up(e) {
   act = null;
   if (a.moved && a.k === 'lasso') { drawWires(); return setGroup(caught(a.from, a.to)); }
   if (a.moved && a.k === 'group') { settleGroup(members()); drawWires(); commit(); barSpot(); return; }
+  if (a.k === 'scale') { if (a.moved) { commit(); barSpot(); } return; }
   if (a.moved && a.k === 'bow') { commit(); drawWires(); drawBar(); return; }
   if (a.moved && a.k === 'wire') { settleGroup(a.all.map(m => m.e)); commit(); drawWires(); barSpot(); return; }
   if (a.moved && (a.k === 'link' || a.k === 'end')) {
