@@ -183,7 +183,7 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 .text .t{line-height:1.35;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere;outline:0;min-width:1ch;max-width:100%}
 .text .t:empty::before{content:"Text";color:var(--soft)}
 .edit,.text.sel .t{cursor:text}.edit .t{user-select:text;-webkit-user-select:text}
-.emoji{line-height:1.2;text-align:center}
+.emoji{line-height:1.2;text-align:center}.el .c{display:inline-block}
 .el.sel{outline:2px solid var(--acc);outline-offset:4px}
 .text.oval.sel{outline:0;box-shadow:0 0 0 4px var(--bg),0 0 0 6px var(--acc)}
 .el.aim{outline:3px dashed var(--acc);outline-offset:5px}
@@ -204,6 +204,7 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 #bar.top{top:10px;bottom:auto}
 #bar.open{flex-wrap:wrap;justify-content:center;max-width:min(460px,calc(100% - 20px))}
 .tint{flex:1 0 100%;padding:4px 4px 6px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.turn{flex:1 0 100%;display:flex;gap:4px;padding:2px 2px 6px;border-bottom:1px solid var(--line);margin-bottom:2px}.turn button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;white-space:nowrap;padding:0 10px;border-radius:8px}
 .tint>div{display:grid;grid-template-columns:44px repeat(8,minmax(0,1fr));align-items:center}
 .tint span{font-size:14px;padding-left:4px}
 .tint button{padding:0;display:grid;place-items:center;border-radius:50%}
@@ -339,6 +340,8 @@ dialog .menu button{text-align:left;padding:0 12px;overflow:hidden;text-overflow
   <symbol id="i-color" viewBox="0 0 24 24"><path d="M12 3.500c3.500 4 6 7 6 10.500a6 6 0 0 1-12 0c0-3.500 2.500-6.500 6-10.500z"/><path d="M12 17a3 3 0 0 0 3-3"/></symbol>
   <symbol id="i-del" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></symbol>
+  <symbol id="i-mirror" viewBox="0 0 24 24"><path d="M9 6v12H3zM15 6v12h6z"/><path d="M12 3v18" stroke-dasharray="2.500 2.500"/></symbol>
+  <symbol id="i-mirrorv" viewBox="0 0 24 24"><path d="M6 9h12V3zM6 15h12v6z"/><path d="M3 12h18" stroke-dasharray="2.500 2.500"/></symbol>
   <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 9h15M15 5l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 15V6a2 2 0 0 1 2-2h9"/></symbol>
 </svg>
