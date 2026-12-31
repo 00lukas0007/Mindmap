@@ -557,7 +557,7 @@ function setLasso(on) {
 }
 function setGroup(ids) { if (!lasso) setLasso(true); group.clear(); ids.forEach(id => group.add(id)); drawGroup(); }
 function drawGroup() { nodes.forEach((n, id) => n.classList.toggle('grp', group.has(id))); mark(group); drawFrame(); drawBar(); }
-const members = () => [...group].map(el);
+const members = () => cur.els.filter(e => group.has(e.id)); // von hinten nach vorne
 // Rahmen um alles im Lasso, an seiner Ecke zieht man die ganze Gruppe größer oder kleiner
 const gbox = mk('div'); gbox.id = 'gbox'; gbox.hidden = true; gbox.append(mk('div', 'grip'));
 const reach = () => around([...members().map(box), ...cur.links.filter(l => l.bend && group.has(l.a) && group.has(l.b)).map(l => { const [x, y] = along(run(l), .5); return { type: 'dot', x, y }; })]);
@@ -611,10 +611,11 @@ function setTool(t) {
   if (cur) { if (t) { finishEdit(); select(null); } else drawBar(); }
 }
 // Farben: gelten für das Ausgewählte oder alle Textblöcke und Linien im Lasso
-let tinting = false; const dyed = () => (group.size ? members() : [sel && el(sel)]).filter(e => e?.type === 'text');
+let panel = ''; // welche Reihe über der Leiste offen ist: tint, flip oder layer
+const dyed = () => (group.size ? members() : [sel && el(sel)]).filter(e => e?.type === 'text');
 const dyedLines = () => group.size ? cur.links.filter(l => dotsOf(l).some(e => group.has(e.id)) || (group.has(l.a) && group.has(l.b))) : [sel && linkOf(sel)].filter(Boolean);
 // Spiegeln: Gruppen als Ganzes, dazu einzelne Emojis und freie Linien. Text bleibt lesbar, von ihm wechselt nur der Platz.
-let flipping = false; const flippable = () => group.size ? members() : el(sel) ? [el(sel)] : sel && linkOf(sel) ? dotsOf(linkOf(sel)) : [];
+const flippable = () => group.size ? members() : el(sel) ? [el(sel)] : sel && linkOf(sel) ? dotsOf(linkOf(sel)) : [];
 const canFlip = () => { const es = flippable(); return es.length > 1 || es[0]?.type === 'emoji'; };
 function flipOver(way) { // 1: links und rechts, 2: oben und unten; die Mitte bleibt stehen
   const es = flippable(), r = around(es.map(box)), ids = new Set(es.map(e => e.id));
@@ -628,6 +629,20 @@ function flipOver(way) { // 1: links und rechts, 2: oben und unten; die Mitte bl
 }
 function drawFlip() {
   const r = mk('div', 'turn'); for (const [way, ic, t] of [[1, 'mirror', 'Links ↔ rechts'], [2, 'mirrorv', 'Oben ↔ unten']]) { const x = mk('button'); x.append(icon(ic), t); x.onclick = () => flipOver(way); r.append(x); }
+  bar.prepend(r);
+}
+// Ebenen: cur.els liegt von hinten nach vorne. Linien liegen immer unter den Elementen.
+const layered = els => { const at = new Map(cur.els.map((e, i) => [e.id, i])); return [...els].sort((a, b) => at.get(a.id) - at.get(b.id)); };
+const stacked = () => (group.size ? members() : [sel && el(sel)]).filter(e => e && !isDot(e));
+const pile = es => { const on = new Set(es.map(e => e.p)); return cur.els.filter(e => !isDot(e) && on.has(e.p)); }; // alles auf denselben Seiten
+const canLayer = () => { const es = stacked(); return es.length > 0 && pile(es).length > es.length; };
+function toLayer(front) {
+  const es = stacked(), ids = new Set(es.map(e => e.id)), rest = cur.els.filter(e => !ids.has(e.id)); cur.els = front ? [...rest, ...es] : [...es, ...rest];
+  cur.els.forEach(e => world.append(nodes.get(e.id))); commit(); drawWires(); drawBar();
+}
+function drawLayer() {
+  const es = stacked(), all = pile(es), r = mk('div', 'turn'), there = part => part.every(e => es.includes(e));
+  for (const [front, ic, t] of [[true, 'front', 'Nach vorne'], [false, 'back', 'Nach hinten']]) { const x = mk('button'); x.append(icon(ic), t); x.disabled = there(front ? all.slice(-es.length) : all.slice(0, es.length)); x.onclick = () => toLayer(front); r.append(x); }
   bar.prepend(r);
 }
 const canDye = () => dyed().length + dyedLines().length > 0;
@@ -647,7 +662,7 @@ function drawTint() {
   bar.prepend(box);
 }
 function drawBar() {
-  bar.replaceChildren(); const dye = () => { if (canDye()) b('color', 'Farbe', () => { tinting = !tinting; flipping = false; drawBar(); }, tinting); if (canFlip()) b('mirror', 'Spiegeln', () => { flipping = !flipping; tinting = false; drawBar(); }, flipping); }; const b = (ic, label, fn, on) => { const x = mk('button', 'icon'); x.setAttribute('aria-label', label); x.title = label; if (on != null) x.setAttribute('aria-pressed', on); x.append(icon(ic)); x.onclick = fn; bar.append(x); };
+  bar.replaceChildren(); const row = (name, ic, t) => b(ic, t, () => { panel = panel === name ? '' : name; drawBar(); }, panel === name), dye = () => { if (canDye()) row('tint', 'color', 'Farbe'); if (canLayer()) row('layer', 'layers', 'Ebene'); if (canFlip()) row('flip', 'mirror', 'Spiegeln'); }; const b = (ic, label, fn, on) => { const x = mk('button', 'icon'); x.setAttribute('aria-label', label); x.title = label; if (on != null) x.setAttribute('aria-pressed', on); x.append(icon(ic)); x.onclick = fn; bar.append(x); };
   const e = sel && el(sel), l = sel && cur.links.find(x => x.id === sel);
   if (lasso && !group.size) bar.append(mk('p', '', 'Ein Rechteck über die Elemente ziehen'));
   else if (lasso) {
@@ -670,7 +685,7 @@ function drawBar() {
     if (loose(l.id)) b('copy', 'Duplizieren', () => { const c = unhook(l); for (const e of c.els) { e.x += 30; e.y += 30; cur.els.push(e); addNode(e); } settleGroup(c.els); cur.links.push(...c.links); commit(); select(c.links[0].id); });
     b('del', 'Löschen', remove);
   }
-  if (editing || !canDye()) tinting = false; if (editing || !canFlip()) flipping = false; if (tinting) drawTint(); else if (flipping) drawFlip(); bar.classList.toggle('open', tinting || flipping);
+  const rows = { tint: [canDye, drawTint], flip: [canFlip, drawFlip], layer: [canLayer, drawLayer] }; if (editing || !rows[panel]?.[0]()) panel = ''; else rows[panel][1](); bar.classList.toggle('open', !!panel);
   bar.hidden = !bar.childNodes.length; barSpot();
 }
 function barSpot() { // Leiste nach oben, wenn sie die Auswahl unten verdecken würde
@@ -922,8 +937,8 @@ function pasteHere(text) { // Tastatur: beim Mauszeiger, sonst in die Mitte
 function menuAt(id, cx, cy) {
   finishEdit(); if (id && !el(id) && !linkOf(id)) id = null; const many = id && group.has(id); if (!many) { setLasso(false); select(id || null); } const [gx, gy] = toWorld(cx, cy), b = (t, fn, off) => { const x = btn(t, () => { hideCtx(); fn(); }, ''); x.setAttribute('role', 'menuitem'); x.disabled = !!off; ctx.append(x); };
   ctx.replaceChildren();
-  if (many) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); if (canDye()) b('Farbe', () => { tinting = true; flipping = false; drawBar(); }); if (canFlip()) b('Spiegeln', () => { flipping = true; tinting = false; drawBar(); }); b('Löschen', remove); }
-  else if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); if (el(id)) b('Bearbeiten', () => edit(id)); if (canDye()) b('Farbe', () => { tinting = true; flipping = false; drawBar(); }); if (canFlip()) b('Spiegeln', () => { flipping = true; tinting = false; drawBar(); }); }
+  if (many) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); for (const [name, can, t] of [['tint', canDye, 'Farbe'], ['layer', canLayer, 'Ebene'], ['flip', canFlip, 'Spiegeln']]) if (can()) b(t, () => { panel = name; drawBar(); }); b('Löschen', remove); }
+  else if (id) { b('Ausschneiden', () => copy(true)); b('Kopieren', () => copy()); b('Einsetzen', () => paste(gx + 30, gy + 40), !getClip()); if (el(id)) b('Bearbeiten', () => edit(id)); for (const [name, can, t] of [['tint', canDye, 'Farbe'], ['layer', canLayer, 'Ebene'], ['flip', canFlip, 'Spiegeln']]) if (can()) b(t, () => { panel = name; drawBar(); }); }
   else { b('Einsetzen', () => paste(gx, gy), !getClip()); b('Neuer Text', () => create('rect', gx, gy)); }
   ctx.hidden = false; const r = stage.getBoundingClientRect(), w = ctx.offsetWidth, h = ctx.offsetHeight, y = cy - r.top;
   ctx.style.left = clamp(cx - r.left - w / 2, 6, Math.max(6, r.width - w - 6)) + 'px'; ctx.style.top = (y - h - 18 > 6 ? y - h - 18 : y + 24) + 'px';
@@ -963,7 +978,7 @@ const overStage = e => { const r = stage.getBoundingClientRect(); return e.clien
 
 /* Hauptseite: Elemente der Seiten einfügen, immer als Kopie */
 function putIn(els, x, y) { // Gruppe mittig auf x/y, Verbindungen untereinander kommen mit
-  finishEdit(); setTool(null); const r = around(els), ids = new Map(els.map(e => [e.id, Store.id()]));
+  els = layered(els); finishEdit(); setTool(null); const r = around(els), ids = new Map(els.map(e => [e.id, Store.id()]));
   const add = els.map(e => ({ ...structuredClone(e), id: ids.get(e.id), p: MAIN, x: e.x - r.x - r.w / 2 + x, y: e.y - r.y - r.h / 2 + y }));
   cur.links.push(...cur.links.filter(l => ids.has(l.a) && ids.has(l.b)).map(l => ({ ...l, id: Store.id(), a: ids.get(l.a), b: ids.get(l.b) })));
   cur.els.push(...add); add.forEach(addNode); commit(); select(add.length === 1 ? add[0].id : lone(add)?.id || null);
@@ -994,7 +1009,7 @@ function drawTray() {
   const groups = cur.pages.map((p, i) => [i, p, cur.els.filter(e => e.p === p.id).map(measured).sort((a, b) => a.y - b.y || a.x - b.x)]).filter(g => g[2].length);
   $('chips').replaceChildren(...groups.map(([i, p, els]) => {
     const P = extent(p, els), g = mk('section'), row = mk('div', 'chiprow'), all = mk('button', 'chip whole');
-    all.append(paint(sv('svg', { viewBox: `${P.x} 0 ${P.w} ${P.h}` }), els, cur.links), mk('span', '', titleOf(p, i))); all.title = 'Ganze Seite einfügen'; pull(all, els, () => putBeside(els)); g.append(all, row);
+    all.append(paint(sv('svg', { viewBox: `${P.x} 0 ${P.w} ${P.h}` }), layered(els), cur.links), mk('span', '', titleOf(p, i))); all.title = 'Ganze Seite einfügen'; pull(all, els, () => putBeside(els)); g.append(all, row);
     for (const e of els.filter(e => !isDot(e))) { const c = mk('button', 'chip ' + (e.type === 'emoji' ? 'emoji' : e.shape)); c.append(mk('span', '', e.type === 'emoji' ? e.char : e.text || 'Text')); c.firstChild.style.transform = turned(e); if (isBare(e)) c.style.color = penOf(e); else { if (e.rim) c.style.borderColor = rimOf(e); if (e.fill) c.style.background = fillOf(e); } pull(c, [e], () => putNext([e])); row.append(c); }
     for (const l of cur.links) { const ds = els.filter(e => isDot(e) && (e.id === l.a || e.id === l.b)); if (ds.length < 2) continue;
       const c = mk('button', 'chip line'), r = around([...ds, ...peaks(ds, [l])]), m = Math.max(r.w, r.h, 60) * .12 + 12; c.setAttribute('aria-label', 'Freie Linie einfügen'); c.append(paint(sv('svg', { viewBox: `${r.x - m} ${r.y - m} ${r.w + 2 * m} ${r.h + 2 * m}` }), ds, [l])); pull(c, ds, () => putNext(ds)); row.append(c); }
@@ -1009,7 +1024,7 @@ function pull(b, els, tapped) { // herausziehen oder antippen; quer dazu scrollt
     if (!s) return;
     if (!g) {
       if (Math.hypot(e.clientX - s[0], e.clientY - s[1]) < 8) return; b.setPointerCapture(e.pointerId);
-      const r = around(els), k = view.k; g = sv('svg', { viewBox: `${r.x - 4} ${r.y - 4} ${r.w + 8} ${r.h + 8}`, width: (r.w + 8) * k, height: (r.h + 8) * k }); g.id = 'ghost'; paint(g, els, cur.links); document.body.append(g);
+      const r = around(els), k = view.k; g = sv('svg', { viewBox: `${r.x - 4} ${r.y - 4} ${r.w + 8} ${r.h + 8}`, width: (r.w + 8) * k, height: (r.h + 8) * k }); g.id = 'ghost'; paint(g, layered(els), cur.links); document.body.append(g);
     }
     g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
   });
