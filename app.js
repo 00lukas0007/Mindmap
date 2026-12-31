@@ -642,7 +642,7 @@ function toLayer(front) {
 }
 function drawLayer() {
   const es = stacked(), all = pile(es), r = mk('div', 'turn'), there = part => part.every(e => es.includes(e));
-  for (const [front, ic, t] of [[true, 'front', 'Nach vorne'], [false, 'back', 'Nach hinten']]) { const x = mk('button'); x.append(icon(ic), t); x.disabled = there(front ? all.slice(-es.length) : all.slice(0, es.length)); x.onclick = () => toLayer(front); r.append(x); }
+  for (const [front, ic, t] of [[true, 'front', 'Nach vorne'], [false, 'rear', 'Nach hinten']]) { const x = mk('button'); x.append(icon(ic), t); x.disabled = there(front ? all.slice(-es.length) : all.slice(0, es.length)); x.onclick = () => toLayer(front); r.append(x); }
   bar.prepend(r);
 }
 const canDye = () => dyed().length + dyedLines().length > 0;
