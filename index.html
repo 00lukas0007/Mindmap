@@ -109,6 +109,8 @@ svg.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;str
 @media(max-width:600px){#over{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 6px;padding-inline:10px}}
 #stage.lassoing,.lassoing .el{cursor:crosshair}
 .lassoing .el.grp{cursor:move;outline:2px dashed var(--acc);outline-offset:5px}
+#gbox{position:absolute;pointer-events:none;box-sizing:border-box;border:calc(1px/var(--k,1)) solid var(--acc);border-radius:4px;z-index:2}
+#gbox .grip{display:block;pointer-events:auto;right:-22px;bottom:-22px;transform:scale(calc(1/var(--k,1)))}
 #wires .lasso{fill:var(--acc);fill-opacity:.06;stroke:var(--acc);pointer-events:none}
 @media(max-width:480px){#tools button{flex:0 1 48px;min-width:0;padding:4px 0}#tools{gap:0}#tools i{margin:0 2px}#bar button.icon{flex:0 1 44px}#bar.open button.icon{flex-basis:35px}#bar>i{margin:0 2px}}
 @media(max-width:374px){#bar{flex-wrap:wrap;justify-content:center}#bar button.icon{flex-basis:35px}#bar .many{padding-inline:6px}}
